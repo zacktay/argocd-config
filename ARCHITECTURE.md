@@ -4,9 +4,9 @@
 
 This document is generated automatically from the repository manifests by `scripts/generate-architecture.py` and kept current by `.github/workflows/update-architecture.yml`.
 
-- **Sources scanned:** `infrastructure/`, `home/` (Helm umbrella chart)
+- **Sources scanned:** `infrastructure/`, `apps/`, `home/` (Helm umbrella chart)
 - **Namespaces represented:** 8 (`argocd`, `cert-manager`, `home`, `kube-system`, `longhorn-system`, `metallb-system`, `vault`, `vault-secrets-operator-system`)
-- **Managed Kubernetes resources parsed:** 98 (plus 13 Argo CD `Application` definitions)
+- **Managed Kubernetes resources parsed:** 98 (plus 14 Argo CD `Application` definitions)
 - **Regenerate locally:** `python3 scripts/generate-architecture.py`
 
 ## Namespace inventory and network traffic flow
@@ -141,6 +141,7 @@ flowchart LR
 | `cert-manager` | `cert-manager` | `cert-manager` | `v1.20.2` | ApplicationSet config |
 | `cert-manager-config` | `cert-manager` | `infrastructure/configs/cert-manager-config` | `main` | ApplicationSet config |
 | `trust-manager` | `cert-manager` | `trust-manager` | `v0.22.1` | ApplicationSet config |
+| `homepage` | `home` | `apps/homepage` | `main` | ApplicationSet config |
 | `headlamp-config` | `kube-system` | `infrastructure/configs/headlamp-config` | `main` | ApplicationSet config |
 | `traefik-config` | `kube-system` | `infrastructure/configs/traefik-config` | `main` | ApplicationSet config |
 | `longhorn` | `longhorn-system` | `longhorn` | `1.6.1` | ApplicationSet config |
