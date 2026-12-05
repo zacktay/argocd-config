@@ -105,6 +105,7 @@ Update this table every time you add or change a finding in Section 5 or Section
 | `FND-012` | Live implementation | Phase 0 / Audit | `vault` | `Critical` | `Application/vault` had overwritten `ConfigMap/vault-config` with Consul defaults; deleted broken `Application/vault`, restored Raft + `awskms` ConfigMap from Helm, and restarted `vault-0` cleanly to 3/3 Raft quorum. Operator decided to keep `vault` Helm controller out-of-band so inline AWS KMS keys stay out of Git. | `spec.md`, `plan.md` | `Closed (back-ported)` |
 | `FND-013` | Live implementation | Phase 0 / Audit | `cert-manager`, `trust-manager`, `argocd` | `Medium` | Live `trust-manager` `v0.22.1` confirmed (included as Step 9b); live `Application/cert-manager` is `Synced`/`Healthy` using `oci://quay.io/jetstack/charts/cert-manager` + `chart: cert-manager`; `DEF-04` has `NO_CONSUMERS`; `argocd-tls-secret` has no `Certificate` CR. | `bootstrap/projects/infrastructure-project.yaml` | `Closed (back-ported)` |
 | `FND-014` | Live implementation | Phase 0 / Audit | `argocd` | `High` | No SSH repository Secret is registered in `argocd`, while `https://github.com/zacktay/argocd-config.git` is publicly readable; `argocd --core` requires a kubeconfig context targeting namespace `argocd`. | `bootstrap/` (`https://`), local `argocd-kubeconfig` | `Closed (back-ported)` |
+| `FND-015` | Live implementation | Phase 2 / Step 1 | `track-migration-step.sh` | `Low` | VSO `1.4.0` `kubectl get vaultstaticsecret -A -o wide` prints `SYNCED=False` (stale pre-recovery timestamp) alongside `HEALTHY=True READY=True`, tripping the tracker's naive `False` regex. | `scripts/track-migration-step.sh` | `Closed (back-ported)` |
 
 ---
 
@@ -608,6 +609,38 @@ Switched Argo CD `bootstrap/` manifests to `https://github.com/zacktay/argocd-co
 #### Permanent back-port
 
 Applied in Phase 1 `bootstrap/` manifests (`https://github.com/zacktay/argocd-config.git`). Status is `Closed (back-ported)`.
+
+---
+
+### FND-015 VSO 1.4.0 stale SecretSynced column tripped tracker VSO regex
+
+| Field | Value |
+| :--- | :--- |
+| Date UTC | `2026-12-05` |
+| Stage | `Live implementation` |
+| Phase / Step / App | Phase 2 / Step 1 / `track-migration-step.sh` |
+| Severity | `Low` |
+| Related ledger row / Git SHA | Step 1 `traefik-config` at `97b92d8` |
+
+#### Gap against written docs
+
+`scripts/track-migration-step.sh` matched any `False` token on `kubectl get vaultstaticsecret -A -o wide` rows.
+
+#### Observed symptom and evidence
+
+All four `VaultStaticSecret`s printed `SYNCED=False HEALTHY=True READY=True`. `kubectl describe vaultstaticsecret cloudflare-token -n cert-manager` showed `Healthy=True` and `Ready=True` updated at `2026-12-05T03:43:13Z` (after `vault-0` recovery), while `SecretSynced=False` kept its `2026-12-04T22:35:26Z` timestamp from when `zack-node-03` was down.
+
+#### Root cause
+
+VSO `1.4.0` updates `Healthy` and `Ready` conditions on recovery while `SecretSynced` can hold an older `False` transition timestamp until the next secret mutation.
+
+#### Resolution steps executed
+
+Updated `check_certs_and_vso()` in `scripts/track-migration-step.sh` to validate columns 4 (`HEALTHY`) and 5 (`READY`) directly (`$4 != "True" || $5 != "True"`) and re-ran `snapshot 01 traefik-config kube-system` cleanly (exit `0`).
+
+#### Permanent back-port
+
+Back-ported to [track-migration-step.sh](../../scripts/track-migration-step.sh). Status is `Closed (back-ported)`.
 
 ---
 

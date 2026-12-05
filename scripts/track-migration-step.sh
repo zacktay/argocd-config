@@ -398,8 +398,13 @@ check_certs_and_vso() {
 			}
 		}
 		section == "vso" {
-			# Flag lines that contain False or Error or Invalid
-			if ($0 ~ /(False|Error|Invalid|Failed)/) {
+			# -A -o wide output (VSO v1.4.0): NAMESPACE NAME SYNCED HEALTHY READY AGE
+			# Check HEALTHY ($4) and READY ($5); SYNCED ($3) can retain a stale pre-recovery False timestamp.
+			if (NF >= 5) {
+				if ($4 != "True" || $5 != "True") {
+					printf "ANOMALY [VSO]: VaultStaticSecret %s/%s HEALTHY=%s READY=%s\n", $1, $2, $4, $5
+				}
+			} else if ($0 ~ /(False|Error|Invalid|Failed)/) {
 				printf "ANOMALY [VSO]: %s\n", $0
 			}
 		}
