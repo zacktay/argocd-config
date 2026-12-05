@@ -107,7 +107,7 @@ Update this table every time you add or change a finding in Section 5 or Section
 | `FND-014` | Live implementation | Phase 0 / Audit | `argocd` | `High` | No SSH repository Secret is registered in `argocd`, while `https://github.com/zacktay/argocd-config.git` is publicly readable; `argocd --core` requires a kubeconfig context targeting namespace `argocd`. | `bootstrap/` (`https://`), local `argocd-kubeconfig` | `Closed (back-ported)` |
 | `FND-015` | Live implementation | Phase 2 / Step 1 | `track-migration-step.sh` | `Low` | VSO `1.4.0` `kubectl get vaultstaticsecret -A -o wide` prints `SYNCED=False` (stale pre-recovery timestamp) alongside `HEALTHY=True READY=True`, tripping the tracker's naive `False` regex. | `scripts/track-migration-step.sh` | `Closed (back-ported)` |
 | `FND-016` | Live implementation | Phase 3 / Steps 14, 18 | `reverse-proxy`, `bookstack`, `argocd` | `Medium` | Argo CD `v3.4.4` default `argocd-cm` excluded `discovery.k8s.io/EndpointSlice` globally, causing `ExcludedResourceWarning` on `bookstack` (1) and `reverse-proxy` (5); after enabling `EndpointSlice`, Kubernetes API server defaulted `endpoints[].conditions: {}`. | `argocd-cm`, `apps/bookstack/mysql-external.yaml`, `apps/reverse-proxy/*.yaml` | `Closed (back-ported)` |
-| `FND-017` | Live implementation | Phase 3 / Step 20 | `pihole-2`, `track-migration-step.sh` | `Low` | `kubectl apply -o yaml` wraps multi-doc output in `kind: List` (making `plan.md`'s dry-run python snippet silently match nothing), and terminating old `Recreate` Pod emitted a benign `context canceled` readiness probe Warning that tripped `track-migration-step.sh --allow-pod-rollout`. | `plan.md`, `test-plan.md` | `Resolved (back-port pending)` |
+| `FND-017` | Live implementation | Phase 3 / Step 20 | `pihole-2`, `track-migration-step.sh` | `Low` | `kubectl apply -o yaml` wraps multi-doc output in `kind: List` (making `plan.md`'s dry-run python snippet silently match nothing), and terminating old `Recreate` Pod emitted a benign `context canceled` readiness probe Warning that tripped `track-migration-step.sh --allow-pod-rollout`. | `plan.md`, `test-plan.md` | `Closed (back-ported)` |
 | `FND-018` | Live implementation | Phase 3 / Steps 20, 21 | `home-kustomize-apps`, `root-app` | `High` | Argo CD `v3.4.4` Git files generator glob `apps/*/config.json` matched nested `apps/pihole/pihole-*/config.json`, causing ownership collision with `home-helm-apps` and marking `home-kustomize-apps` and `root-app` `Degraded`. | `bootstrap/applicationsets/home-kustomize-apps.yaml` | `Closed (back-ported)` |
 
 ---
@@ -710,7 +710,7 @@ Re-ran the dry-run assertion unwrapping `items` and asserting `found == True`, c
 
 #### Permanent back-port
 
-Apply the `kind: List` unwrap on Step 21 (`pihole-1`) and back-port to `plan.md` / `test-plan.md` during Phase 5 docs cleanup. Status is `Resolved (back-port pending)`.
+Applied the `kind: List` unwrap on Step 21 (`pihole-1`) and back-ported `--force-conflicts`, `kind: List` unwrapping, and `assert found` to [plan.md](./plan.md#63-dual-pi-hole-pair-mandatory-pihole-2-first-container-rename-guard-hold-then-pihole-1-steps-20-and-21) and [test-plan.md](./test-plan.md#45-phase-3-dual-pi-hole-pair-test-then-apply-gate-steps-20-and-21). Status is `Closed (back-ported)`.
 
 ---
 

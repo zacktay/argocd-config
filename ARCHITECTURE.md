@@ -4,9 +4,9 @@
 
 This document is generated automatically from the repository manifests by `scripts/generate-architecture.py` and kept current by `.github/workflows/update-architecture.yml`.
 
-- **Sources scanned:** `infrastructure/`, `apps/`, `home/` (Helm umbrella chart)
+- **Sources scanned:** `infrastructure/`, `apps/`
 - **Namespaces represented:** 8 (`argocd`, `cert-manager`, `home`, `kube-system`, `longhorn-system`, `metallb-system`, `vault`, `vault-secrets-operator-system`)
-- **Managed Kubernetes resources parsed:** 98 (plus 22 Argo CD `Application` definitions)
+- **Managed Kubernetes resources parsed:** 83 (plus 21 Argo CD `Application` definitions)
 - **Regenerate locally:** `python3 scripts/generate-architecture.py`
 
 ## Namespace inventory and network traffic flow
@@ -34,7 +34,7 @@ flowchart TB
     end
 
     subgraph NS_VAULT["Namespace: vault"]
-        APP_VAULT_VAULT["vault (v0.32.0)"]
+        SVC_VAULT_VAULT["vault :8200"]
     end
 
     subgraph NS_HOME["Namespace: home"]
@@ -72,7 +72,7 @@ flowchart TB
     SVC_TRAEFIK --> DEP_KUBE_SYSTEM_HOME_HEADLAMP
     SVC_TRAEFIK --> SVC_KUBE_SYSTEM_TRAEFIK_DASHBOARD
     SVC_TRAEFIK --> APP_LONGHORN_SYSTEM_LONGHORN
-    SVC_TRAEFIK --> APP_VAULT_VAULT
+    SVC_TRAEFIK --> SVC_VAULT_VAULT
     SVC_TRAEFIK --> RP_HOME
     DEP_HOME_BOOKSTACK_WEB -- "bookstack-mysql" --> EXT_192_168_1_6
     RP_HOME --> EXT_192_168_1_5
@@ -156,7 +156,6 @@ flowchart LR
 | `longhorn-config` | `longhorn-system` | `infrastructure/configs/longhorn-config` | `main` | ApplicationSet config |
 | `metallb` | `metallb-system` | `metallb` | `0.15.3` | ApplicationSet config |
 | `metallb-config` | `metallb-system` | `infrastructure/configs/metallb-config` | `main` | ApplicationSet config |
-| `vault` | `vault` | `vault` | `v0.32.0` | Application |
 | `vault-config` | `vault` | `infrastructure/configs/vault-config` | `main` | ApplicationSet config |
 | `vault-secrets-operator` | `vault-secrets-operator-system` | `vault-secrets-operator` | `1.4.0` | ApplicationSet config |
 

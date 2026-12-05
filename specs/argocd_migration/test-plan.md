@@ -496,14 +496,21 @@ kubectl rollout status "deploy/home-${FIRST_APP}" -n home --timeout=300s
 helm template home ./home/charts/pihole-2.36.0.tgz --namespace home \
   -f apps/pihole/values-common.yaml \
   -f "apps/pihole/${FIRST_APP}/values.yaml" \
-  | kubectl apply --server-side --dry-run=server -n home -f - -o yaml \
+  | kubectl apply --server-side --force-conflicts --dry-run=server -n home -f - -o yaml \
   | python3 -c '
 import sys, yaml
+found = False
 for d in yaml.safe_load_all(sys.stdin):
-    if isinstance(d, dict) and d.get("kind") == "Deployment":
-        names = [c["name"] for c in d["spec"]["template"]["spec"]["containers"]]
-        print("Dry-run merged container names:", names)
-        assert names == ["pihole"], f"SSA MERGE COLLISION: {names}"
+    if not isinstance(d, dict):
+        continue
+    items = d.get("items", [d]) if d.get("kind") == "List" else [d]
+    for item in items:
+        if isinstance(item, dict) and item.get("kind") == "Deployment":
+            found = True
+            names = [c["name"] for c in item["spec"]["template"]["spec"]["containers"]]
+            print("Dry-run merged container names:", names)
+            assert names == ["pihole"], f"SSA MERGE COLLISION: {names}"
+assert found, "Deployment not found in dry-run output"
 '
 ```
 

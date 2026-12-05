@@ -1,5 +1,0 @@
-apiVersion: v2
-name: homepage
-description: A Helm chart for homepage
-type: application
-version: 1.0.0

@@ -1,6 +1,0 @@
-apiVersion: v2
-name: uptime-kuma
-description: A Helm chart for Uptime Kuma
-type: application
-version: 1.0.0
-appVersion: "2"

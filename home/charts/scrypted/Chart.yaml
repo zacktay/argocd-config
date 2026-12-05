@@ -1,6 +1,0 @@
-apiVersion: v2
-name: scrypted
-description: A Helm chart for Scrypted
-type: application
-version: 1.0.0
-appVersion: "latest"

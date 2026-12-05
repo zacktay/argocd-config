@@ -452,14 +452,21 @@ Every manifest under `apps/{home-base,uptime-kuma,bookstack,scrypted}/` MUST set
    helm template home ./home/charts/pihole-2.36.0.tgz --namespace home \
      -f apps/pihole/values-common.yaml \
      -f apps/pihole/pihole-2/values.yaml \
-     | kubectl apply --server-side --dry-run=server -n home -o yaml -f - \
+     | kubectl apply --server-side --force-conflicts --dry-run=server -n home -o yaml -f - \
      | python3 -c '
    import sys, yaml
+   found = False
    for d in yaml.safe_load_all(sys.stdin):
-       if d and d.get("kind") == "Deployment" and d["metadata"]["name"] == "home-pihole-2":
-           names = [c["name"] for c in d["spec"]["template"]["spec"]["containers"]]
-           print("Dry-run containers:", names)
-           assert names == ["pihole"], f"Expected [pihole], got {names}"
+       if not d:
+           continue
+       items = d.get("items", [d]) if d.get("kind") == "List" else [d]
+       for item in items:
+           if item and item.get("kind") == "Deployment" and item["metadata"]["name"] == "home-pihole-2":
+               found = True
+               names = [c["name"] for c in item["spec"]["template"]["spec"]["containers"]]
+               print("Dry-run containers:", names)
+               assert names == ["pihole"], f"Expected [pihole], got {names}"
+   assert found, "Deployment/home-pihole-2 not found in dry-run output"
    '
    ```
    If a `Recreate` rollout stalls in `ContainerCreating` on k3s HA, inspect Longhorn RWO volume handoff before retrying: `kubectl get volumeattachments` and `kubectl get volumes.longhorn.io -n longhorn-system`.
