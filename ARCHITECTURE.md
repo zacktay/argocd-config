@@ -144,7 +144,7 @@ flowchart LR
 | `traefik-config` | `kube-system` | `infrastructure/configs/traefik-config` | `main` | ApplicationSet config |
 | `longhorn` | `longhorn-system` | `longhorn` | `1.6.1` | Application |
 | `longhorn-config` | `longhorn-system` | `infrastructure/configs/longhorn-config` | `main` | ApplicationSet config |
-| `metallb` | `metallb-system` | `metallb` | `0.15.3` | Application |
+| `metallb` | `metallb-system` | `metallb` | `0.15.3` | ApplicationSet config |
 | `metallb-config` | `metallb-system` | `infrastructure/configs/metallb-config` | `main` | ApplicationSet config |
 | `vault` | `vault` | `vault` | `v0.32.0` | Application |
 | `vault-config` | `vault` | `infrastructure/configs/vault-config` | `main` | ApplicationSet config |
