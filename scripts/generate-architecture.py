@@ -75,6 +75,7 @@ def synthesize_from_helm_values(
     namespace: str,
     app_dir: Path,
     record_fn: Any,
+    release_name: str = "",
 ) -> None:
     """Synthesize Deployment, Service, PVC, Ingress, and RBAC from Helm values files.
 
@@ -92,7 +93,13 @@ def synthesize_from_helm_values(
         return
 
     ns = str(vals.get("namespaceOverride") or namespace)
-    release_prefix = f"home-{app_name}" if vals.get("nameOverride") or app_name == "headlamp" else app_name
+    chart_name = str(vals.get("nameOverride") or app_name)
+    if vals.get("fullnameOverride"):
+        release_prefix = str(vals["fullnameOverride"])
+    elif release_name:
+        release_prefix = release_name if chart_name in release_name else f"{release_name}-{chart_name}"
+    else:
+        release_prefix = f"home-{app_name}" if vals.get("nameOverride") or app_name == "headlamp" else app_name
     is_pihole = isinstance(vals.get("serviceDns"), dict) and bool((vals.get("serviceDns") or {}).get("loadBalancerIP"))
 
     # Synthesize Deployment for workload Helm charts (Pi-hole, Headlamp) so VIP/DNS/route edges remain intact
@@ -303,7 +310,8 @@ def collect_repo_state(repo_root: Path) -> tuple[list[dict[str, Any]], dict[tupl
                 data = json.loads(cfg.read_text(encoding="utf-8"))
                 app_name = str(data.get("name") or cfg.parent.name)
                 ns = str(data.get("namespace") or default_ns)
-                synthesize_from_helm_values(app_name, ns, cfg.parent, record_object)
+                release_name = str(data.get("releaseName") or "")
+                synthesize_from_helm_values(app_name, ns, cfg.parent, record_object, release_name=release_name)
 
     argocd_apps.sort(key=lambda a: (a["namespace"], a["name"]))
     return argocd_apps, objects, sources_scanned
