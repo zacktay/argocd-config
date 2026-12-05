@@ -6,7 +6,7 @@ This document is generated automatically from the repository manifests by `scrip
 
 - **Sources scanned:** `infrastructure/`, `home/` (Helm umbrella chart)
 - **Namespaces represented:** 8 (`argocd`, `cert-manager`, `home`, `kube-system`, `longhorn-system`, `metallb-system`, `vault`, `vault-secrets-operator-system`)
-- **Managed Kubernetes resources parsed:** 98 (plus 8 Argo CD `Application` definitions)
+- **Managed Kubernetes resources parsed:** 98 (plus 9 Argo CD `Application` definitions)
 - **Regenerate locally:** `python3 scripts/generate-architecture.py`
 
 ## Namespace inventory and network traffic flow
@@ -143,6 +143,7 @@ flowchart LR
 | `longhorn` | `longhorn-system` | `longhorn` | `1.6.1` | Application |
 | `longhorn-config` | `longhorn-system` | `infrastructure/configs/longhorn-config` | `main` | ApplicationSet config |
 | `metallb` | `metallb-system` | `metallb` | `0.15.3` | Application |
+| `metallb-config` | `metallb-system` | `infrastructure/configs/metallb-config` | `main` | ApplicationSet config |
 | `vault` | `vault` | `vault` | `v0.32.0` | Application |
 | `vault-secrets-operator` | `vault-secrets-operator-system` | `vault-secrets-operator` | `1.4.0` | Application |
 

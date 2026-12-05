@@ -1,0 +1,5 @@
+{
+  "name": "metallb-config",
+  "namespace": "metallb-system",
+  "syncWave": "1"
+}
