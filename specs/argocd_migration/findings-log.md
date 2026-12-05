@@ -108,6 +108,7 @@ Update this table every time you add or change a finding in Section 5 or Section
 | `FND-015` | Live implementation | Phase 2 / Step 1 | `track-migration-step.sh` | `Low` | VSO `1.4.0` `kubectl get vaultstaticsecret -A -o wide` prints `SYNCED=False` (stale pre-recovery timestamp) alongside `HEALTHY=True READY=True`, tripping the tracker's naive `False` regex. | `scripts/track-migration-step.sh` | `Closed (back-ported)` |
 | `FND-016` | Live implementation | Phase 3 / Steps 14, 18 | `reverse-proxy`, `bookstack`, `argocd` | `Medium` | Argo CD `v3.4.4` default `argocd-cm` excluded `discovery.k8s.io/EndpointSlice` globally, causing `ExcludedResourceWarning` on `bookstack` (1) and `reverse-proxy` (5); after enabling `EndpointSlice`, Kubernetes API server defaulted `endpoints[].conditions: {}`. | `argocd-cm`, `apps/bookstack/mysql-external.yaml`, `apps/reverse-proxy/*.yaml` | `Closed (back-ported)` |
 | `FND-017` | Live implementation | Phase 3 / Step 20 | `pihole-2`, `track-migration-step.sh` | `Low` | `kubectl apply -o yaml` wraps multi-doc output in `kind: List` (making `plan.md`'s dry-run python snippet silently match nothing), and terminating old `Recreate` Pod emitted a benign `context canceled` readiness probe Warning that tripped `track-migration-step.sh --allow-pod-rollout`. | `plan.md`, `test-plan.md` | `Resolved (back-port pending)` |
+| `FND-018` | Live implementation | Phase 3 / Steps 20, 21 | `home-kustomize-apps`, `root-app` | `High` | Argo CD `v3.4.4` Git files generator glob `apps/*/config.json` matched nested `apps/pihole/pihole-*/config.json`, causing ownership collision with `home-helm-apps` and marking `home-kustomize-apps` and `root-app` `Degraded`. | `bootstrap/applicationsets/home-kustomize-apps.yaml` | `Closed (back-ported)` |
 
 ---
 
@@ -710,6 +711,38 @@ Re-ran the dry-run assertion unwrapping `items` and asserting `found == True`, c
 #### Permanent back-port
 
 Apply the `kind: List` unwrap on Step 21 (`pihole-1`) and back-port to `plan.md` / `test-plan.md` during Phase 5 docs cleanup. Status is `Resolved (back-port pending)`.
+
+---
+
+### FND-018 Git files generator glob apps/*/config.json matched nested apps/pihole/*/config.json
+
+| Field | Value |
+| :--- | :--- |
+| Date UTC | `2026-12-05` |
+| Stage | `Live implementation` |
+| Phase / Step / App | Phase 3 / Steps 20 and 21 / `home-kustomize-apps`, `root-app` |
+| Severity | `High` |
+| Related ledger row / Git SHA | Steps 20 and 21 (`1bf6603`, `66fe62a`) |
+
+#### Gap against written docs
+
+`spec.md` and `plan.md` assumed `apps/*/config.json` in `home-kustomize-apps` only matches single-depth directories under `apps/` and does not match two-level paths under `apps/pihole/pihole-*/config.json`.
+
+#### Observed symptom and evidence
+
+After adopting `pihole-2` and `pihole-1`, `argocd app list --core` reported `argocd/root-app` as `Degraded`. `kubectl describe applicationset home-kustomize-apps -n argocd` showed `ErrorOccurred: error while wrapping using MutateFn: Object argocd/pihole-2 is already owned by another ApplicationSet controller home-helm-apps`.
+
+#### Root cause
+
+Argo CD `v3.4.4` Git `files` generator glob matching treats `*` as matching path separators across nested subdirectories, so `apps/*/config.json` matched `apps/pihole/pihole-1/config.json` and `apps/pihole/pihole-2/config.json` and attempted to claim both `Application` objects already owned by `home-helm-apps`.
+
+#### Resolution steps executed
+
+Added `{ path: apps/pihole/*/config.json, exclude: true }` to `spec.generators[].git.files` in `bootstrap/applicationsets/home-kustomize-apps.yaml`, synced `root-app`, and verified `home-kustomize-apps` and `root-app` returned to `Synced` and `Healthy` with zero ownership collisions.
+
+#### Permanent back-port
+
+Committed in [home-kustomize-apps.yaml](../../bootstrap/applicationsets/home-kustomize-apps.yaml). Status is `Closed (back-ported)`.
 
 ---
 

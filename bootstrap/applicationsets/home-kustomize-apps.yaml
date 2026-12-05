@@ -17,6 +17,8 @@ spec:
         revision: main
         files:
           - path: apps/*/config.json
+          - path: apps/pihole/*/config.json
+            exclude: true
   template:
     metadata:
       name: "{{.name}}"
