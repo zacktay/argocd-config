@@ -1,12 +1,37 @@
 nameOverride: pihole-2
+replicaCount: 0
+persistentVolumeClaim:
+  existingClaim: home-pihole-2
 serviceDns:
   loadBalancerIP: 192.168.1.54
 serviceWeb:
   loadBalancerIP: 192.168.1.54
 ingress:
+  enabled: false
   hosts:
     - pihole-2.teegeedoubleyou.work
   tls:
     - secretName: pihole-2-tls-secret
       hosts:
         - pihole-2.teegeedoubleyou.work
+extraObjects:
+  - apiVersion: v1
+    kind: PersistentVolumeClaim
+    metadata:
+      name: home-pihole-2
+      namespace: home
+      annotations:
+        argocd.argoproj.io/sync-options: Prune=false
+      labels:
+        app: pihole-2
+        chart: '{{ include "pihole.chart" . }}'
+        component: ""
+        heritage: Helm
+        release: home
+    spec:
+      accessModes:
+        - ReadWriteOnce
+      resources:
+        requests:
+          storage: "1Gi"
+      storageClassName: "longhorn"

@@ -6,7 +6,7 @@ This document is generated automatically from the repository manifests by `scrip
 
 - **Sources scanned:** `infrastructure/`, `apps/`
 - **Namespaces represented:** 8 (`argocd`, `cert-manager`, `home`, `kube-system`, `longhorn-system`, `metallb-system`, `vault`, `vault-secrets-operator-system`)
-- **Managed Kubernetes resources parsed:** 83 (plus 21 Argo CD `Application` definitions)
+- **Managed Kubernetes resources parsed:** 82 (plus 21 Argo CD `Application` definitions)
 - **Regenerate locally:** `python3 scripts/generate-architecture.py`
 
 ## Namespace inventory and network traffic flow
@@ -66,7 +66,6 @@ flowchart TB
     SVC_TRAEFIK --> DEP_HOME_BOOKSTACK_WEB
     SVC_TRAEFIK --> DEP_HOME_HOMEPAGE
     SVC_TRAEFIK --> DEP_HOME_HOME_PIHOLE_1
-    SVC_TRAEFIK --> DEP_HOME_HOME_PIHOLE_2
     SVC_TRAEFIK --> DEP_HOME_SCRYPTED
     SVC_TRAEFIK --> DEP_HOME_UPTIME_KUMA
     SVC_TRAEFIK --> DEP_KUBE_SYSTEM_HOME_HEADLAMP
@@ -111,7 +110,7 @@ flowchart LR
         VSEC_HOME_BOOKSTACK_SECRET["Secret: home/bookstack-secret"]
         VSEC_HOME_PIHOLE_SECRET["Secret: home/pihole-secret"]
         VSEC_KUBE_SYSTEM_HEADLAMP_SECRET["Secret: kube-system/headlamp-secret"]
-        P_TLS_SECS["16 TLS Secrets across 5 namespaces"]
+        P_TLS_SECS["15 TLS Secrets across 5 namespaces"]
         P_PVCS["6 PVCs: bookstack-storage-uploads-pvc (1Gi), bookstack-uploads-pvc (500Mi), home-pihole-1 (1Gi), home-pihole-2 (1Gi), home-scrypted (10Gi), home-uptime-kuma (2Gi)"]
         P_K8S["Kubernetes API Server"]
         SA_KUBE_SYSTEM_HOME_HEADLAMP["SA kube-system/home-headlamp (cluster-admin)"]
@@ -167,7 +166,6 @@ flowchart LR
 | `bookstack.teegeedoubleyou.work` | `Ingress` | `home` | `bookstack-web:8080` | `bookstack-tls-secret` | `letsencrypt-cluster-issuer` |
 | `homepage.teegeedoubleyou.work` | `Ingress` | `home` | `homepage:3000` | `homepage-tls-secret` | `letsencrypt-cluster-issuer` |
 | `pihole-1.teegeedoubleyou.work` | `Ingress` | `home` | `home-pihole-1-web:http` | `pihole-1-tls-secret` | `letsencrypt-cluster-issuer` |
-| `pihole-2.teegeedoubleyou.work` | `Ingress` | `home` | `home-pihole-2-web:http` | `pihole-2-tls-secret` | `letsencrypt-cluster-issuer` |
 | `plex.teegeedoubleyou.work` | `IngressRoute` | `home` | `plex-ui-backend:32400` | `plex-ui-tls` | `letsencrypt-cluster-issuer` |
 | `proxmox.teegeedoubleyou.work` | `IngressRoute` | `home` | `proxmox-ui-backend:8006` | `proxmox-ui-tls` | `letsencrypt-cluster-issuer` |
 | `scrypted.teegeedoubleyou.work` | `Ingress` | `home` | `scrypted:11080` | `scrypted-tls-secret` | `letsencrypt-cluster-issuer` |
