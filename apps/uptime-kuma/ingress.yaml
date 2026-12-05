@@ -1,0 +1,25 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: home-uptime-kuma
+  namespace: home
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-cluster-issuer
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+spec:
+  ingressClassName: traefik
+  tls:
+    - hosts:
+        - uptime-kuma.teegeedoubleyou.work
+      secretName: uptime-kuma-tls-secret
+  rules:
+    - host: uptime-kuma.teegeedoubleyou.work
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: home-uptime-kuma
+                port:
+                  number: 80
