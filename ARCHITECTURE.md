@@ -6,7 +6,7 @@ This document is generated automatically from the repository manifests by `scrip
 
 - **Sources scanned:** `infrastructure/`, `home/` (Helm umbrella chart)
 - **Namespaces represented:** 8 (`argocd`, `cert-manager`, `home`, `kube-system`, `longhorn-system`, `metallb-system`, `vault`, `vault-secrets-operator-system`)
-- **Managed Kubernetes resources parsed:** 97 (plus 6 Argo CD `Application` definitions)
+- **Managed Kubernetes resources parsed:** 97 (plus 7 Argo CD `Application` definitions)
 - **Regenerate locally:** `python3 scripts/generate-architecture.py`
 
 ## Namespace inventory and network traffic flow
@@ -140,6 +140,7 @@ flowchart LR
 | `cert-manager` | `cert-manager` | `cert-manager` | `v1.20.2` | Application |
 | `traefik-config` | `kube-system` | `infrastructure/configs/traefik-config` | `main` | ApplicationSet config |
 | `longhorn` | `longhorn-system` | `longhorn` | `1.6.1` | Application |
+| `longhorn-config` | `longhorn-system` | `infrastructure/configs/longhorn-config` | `main` | ApplicationSet config |
 | `metallb` | `metallb-system` | `metallb` | `0.15.3` | Application |
 | `vault` | `vault` | `vault` | `v0.32.0` | Application |
 | `vault-secrets-operator` | `vault-secrets-operator-system` | `vault-secrets-operator` | `1.4.0` | Application |

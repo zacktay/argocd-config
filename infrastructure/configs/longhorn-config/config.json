@@ -1,0 +1,5 @@
+{
+  "name": "longhorn-config",
+  "namespace": "longhorn-system",
+  "syncWave": "1"
+}
