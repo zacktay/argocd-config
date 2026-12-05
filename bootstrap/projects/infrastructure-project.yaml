@@ -1,0 +1,36 @@
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: infrastructure
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+spec:
+  description: Cluster infrastructure controllers, companion configs, and cluster-level platform UIs
+  sourceRepos:
+    - https://github.com/zacktay/argocd-config.git
+    - https://metallb.github.io/metallb
+    - oci://quay.io/jetstack/charts/cert-manager
+    - oci://quay.io/jetstack/charts/trust-manager
+    - quay.io/jetstack/charts
+    - https://charts.longhorn.io
+    - https://helm.releases.hashicorp.com
+    - https://kubernetes-sigs.github.io/headlamp/
+  destinations:
+    - namespace: argocd
+      server: https://kubernetes.default.svc
+    - namespace: cert-manager
+      server: https://kubernetes.default.svc
+    - namespace: kube-system
+      server: https://kubernetes.default.svc
+    - namespace: longhorn-system
+      server: https://kubernetes.default.svc
+    - namespace: metallb-system
+      server: https://kubernetes.default.svc
+    - namespace: vault
+      server: https://kubernetes.default.svc
+    - namespace: vault-secrets-operator-system
+      server: https://kubernetes.default.svc
+  clusterResourceWhitelist:
+    - group: "*"
+      kind: "*"
