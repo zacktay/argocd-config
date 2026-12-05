@@ -1,0 +1,67 @@
+name: Update Architecture Diagram
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "apps/**"
+      - "bootstrap/**"
+      - "home/**"
+      - "infrastructure/**"
+      - "scripts/generate-architecture.py"
+  pull_request:
+    paths:
+      - "apps/**"
+      - "bootstrap/**"
+      - "home/**"
+      - "infrastructure/**"
+      - "scripts/generate-architecture.py"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update-architecture-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  architecture:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install PyYAML
+        run: python3 -m pip install --no-cache-dir pyyaml
+
+      - name: Set up Helm (while legacy home/ chart exists)
+        if: hashFiles('home/Chart.yaml') != ''
+        uses: azure/setup-helm@v4
+
+      - name: Check ARCHITECTURE.md on pull requests
+        if: github.event_name == 'pull_request'
+        run: python3 scripts/generate-architecture.py --check
+
+      - name: Regenerate ARCHITECTURE.md
+        if: github.event_name != 'pull_request'
+        run: python3 scripts/generate-architecture.py
+
+      - name: Commit updated ARCHITECTURE.md
+        if: github.event_name != 'pull_request'
+        run: |
+          if ! git diff --quiet ARCHITECTURE.md; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add ARCHITECTURE.md
+            git commit -m "docs: regenerate ARCHITECTURE.md [skip ci]"
+            git push
+          fi

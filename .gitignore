@@ -127,3 +127,6 @@ temp/
 home/secrets
 
 Chart.lock
+.audit/
+__pycache__/
+*.pyc
