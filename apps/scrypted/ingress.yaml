@@ -1,0 +1,25 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: home-scrypted
+  namespace: home
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-cluster-issuer
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+spec:
+  ingressClassName: traefik
+  tls:
+    - hosts:
+        - scrypted.teegeedoubleyou.work
+      secretName: scrypted-tls-secret
+  rules:
+    - host: scrypted.teegeedoubleyou.work
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: home-scrypted
+                port:
+                  number: 11080

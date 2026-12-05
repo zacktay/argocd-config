@@ -1,0 +1,61 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: home-scrypted
+  namespace: home
+  labels:
+    app.kubernetes.io/name: scrypted
+    app.kubernetes.io/instance: home
+    app.kubernetes.io/version: latest
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: scrypted
+      app.kubernetes.io/instance: home
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: scrypted
+        app.kubernetes.io/instance: home
+    spec:
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
+      securityContext: {}
+      containers:
+        - name: scrypted
+          securityContext: {}
+          image: koush/scrypted:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 11080
+              protocol: TCP
+            - name: https
+              containerPort: 10443
+              protocol: TCP
+          env:
+            - name: SCRYPTED_WEBHOOK_UPDATE_AUTHORIZATION
+              value: "Bearer SET_THIS_TO_SOME_RANDOM_TEXT"
+            - name: SCRYPTED_WEBHOOK_UPDATE
+              value: "http://localhost:8080/v1/update"
+          resources:
+            limits:
+              cpu: 4000m
+              memory: 6Gi
+            requests:
+              cpu: 2000m
+              memory: 3Gi
+          volumeMounts:
+            - mountPath: /server/volume
+              name: home-scrypted
+      volumes:
+        - name: home-scrypted
+          persistentVolumeClaim:
+            claimName: home-scrypted
+        - name: tmp
+          emptyDir: {}
+      nodeSelector:
+        kubernetes.io/hostname: zack-node-01
