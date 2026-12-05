@@ -1,0 +1,5 @@
+{
+  "name": "traefik-config",
+  "namespace": "kube-system",
+  "syncWave": "1"
+}
