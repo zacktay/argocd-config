@@ -138,7 +138,7 @@ flowchart LR
 | Application | Target namespace | Chart or path | Revision | Source |
 | :--- | :--- | :--- | :--- | :--- |
 | `argocd-config` | `argocd` | `infrastructure/configs/argocd-config` | `main` | ApplicationSet config |
-| `cert-manager` | `cert-manager` | `cert-manager` | `v1.20.2` | Application |
+| `cert-manager` | `cert-manager` | `cert-manager` | `v1.20.2` | ApplicationSet config |
 | `cert-manager-config` | `cert-manager` | `infrastructure/configs/cert-manager-config` | `main` | ApplicationSet config |
 | `headlamp-config` | `kube-system` | `infrastructure/configs/headlamp-config` | `main` | ApplicationSet config |
 | `traefik-config` | `kube-system` | `infrastructure/configs/traefik-config` | `main` | ApplicationSet config |

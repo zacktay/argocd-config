@@ -1,0 +1,10 @@
+{
+  "name": "cert-manager",
+  "namespace": "cert-manager",
+  "syncWave": "0",
+  "repoURL": "oci://quay.io/jetstack/charts/cert-manager",
+  "chart": "cert-manager",
+  "targetRevision": "v1.20.2",
+  "releaseName": "cert-manager",
+  "ignoreDifferences": []
+}
