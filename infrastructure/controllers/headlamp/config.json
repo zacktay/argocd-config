@@ -1,0 +1,10 @@
+{
+  "name": "headlamp",
+  "namespace": "kube-system",
+  "syncWave": "2",
+  "repoURL": "https://kubernetes-sigs.github.io/headlamp/",
+  "chart": "headlamp",
+  "targetRevision": "0.43.0",
+  "releaseName": "home",
+  "ignoreDifferences": []
+}

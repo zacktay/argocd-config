@@ -1,0 +1,28 @@
+namespaceOverride: kube-system
+config:
+  unsafeUseServiceAccountToken: true
+  serviceAccountTokenPath: ""
+  externalSecret:
+    enabled: true
+    name: headlamp-secret
+    hasScopes: true
+ingress:
+  enabled: true
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-cluster-issuer
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+  ingressClassName: traefik
+  hosts:
+    - host: headlamp.teegeedoubleyou.work
+      paths:
+        - path: /
+          type: Prefix
+          backend:
+            service:
+              name: home-headlamp
+              port:
+                number: 80
+  tls:
+    - secretName: headlamp-tls-secret
+      hosts:
+        - headlamp.teegeedoubleyou.work
