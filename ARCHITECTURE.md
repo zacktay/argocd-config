@@ -39,8 +39,8 @@ flowchart TB
 
     subgraph NS_HOME["Namespace: home"]
         DEP_HOME_BOOKSTACK_WEB["bookstack-web"]
-        DEP_HOME_HOME_PIHOLE_1["home-pihole-1 (VIP 192.168.1.53)"]
         DEP_HOME_HOMEPAGE["homepage"]
+        DEP_HOME_PIHOLE_1["pihole-1 (VIP 192.168.1.53)"]
         DEP_HOME_PIHOLE_2["pihole-2 (VIP 192.168.1.54)"]
         DEP_HOME_SCRYPTED["scrypted (hostNetwork, zack-node-01)"]
         DEP_HOME_UPTIME_KUMA["uptime-kuma"]
@@ -57,8 +57,8 @@ flowchart TB
     end
 
     SVC_METALLB -. "L2 VIP 192.168.1.20" .-> SVC_TRAEFIK
-    SVC_METALLB -. "L2 VIP 192.168.1.53" .-> DEP_HOME_HOME_PIHOLE_1
-    LAN -- "DNS (UDP and TCP 53 via 192.168.1.53)" --> DEP_HOME_HOME_PIHOLE_1
+    SVC_METALLB -. "L2 VIP 192.168.1.53" .-> DEP_HOME_PIHOLE_1
+    LAN -- "DNS (UDP and TCP 53 via 192.168.1.53)" --> DEP_HOME_PIHOLE_1
     SVC_METALLB -. "L2 VIP 192.168.1.54" .-> DEP_HOME_PIHOLE_2
     LAN -- "DNS (UDP and TCP 53 via 192.168.1.54)" --> DEP_HOME_PIHOLE_2
     LAN -- "HTTPS *.teegeedoubleyou.work (192.168.1.20)" --> SVC_TRAEFIK
