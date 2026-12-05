@@ -32,6 +32,9 @@ spec:
         server: https://kubernetes.default.svc
         namespace: "{{.namespace}}"
       syncPolicy:
+        automated:
+          prune: false
+          selfHeal: false
         syncOptions:
           - CreateNamespace=false
           - ServerSideApply=true
