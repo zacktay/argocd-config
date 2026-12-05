@@ -1,0 +1,10 @@
+{
+  "name": "vault-secrets-operator",
+  "namespace": "vault-secrets-operator-system",
+  "syncWave": "0",
+  "repoURL": "https://helm.releases.hashicorp.com",
+  "chart": "vault-secrets-operator",
+  "targetRevision": "1.4.0",
+  "releaseName": "vault-secrets-operator",
+  "ignoreDifferences": []
+}

@@ -149,7 +149,7 @@ flowchart LR
 | `metallb-config` | `metallb-system` | `infrastructure/configs/metallb-config` | `main` | ApplicationSet config |
 | `vault` | `vault` | `vault` | `v0.32.0` | Application |
 | `vault-config` | `vault` | `infrastructure/configs/vault-config` | `main` | ApplicationSet config |
-| `vault-secrets-operator` | `vault-secrets-operator-system` | `vault-secrets-operator` | `1.4.0` | Application |
+| `vault-secrets-operator` | `vault-secrets-operator-system` | `vault-secrets-operator` | `1.4.0` | ApplicationSet config |
 
 ## Ingress and TLS endpoints
 
