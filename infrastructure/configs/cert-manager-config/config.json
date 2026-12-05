@@ -1,0 +1,5 @@
+{
+  "name": "cert-manager-config",
+  "namespace": "cert-manager",
+  "syncWave": "1"
+}
