@@ -1,7 +1,7 @@
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
-  name: home-scrypted
+  name: scrypted
   namespace: home
   annotations:
     cert-manager.io/cluster-issuer: letsencrypt-cluster-issuer
@@ -20,6 +20,6 @@ spec:
             pathType: Prefix
             backend:
               service:
-                name: home-scrypted
+                name: scrypted
                 port:
                   number: 11080

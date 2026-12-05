@@ -41,8 +41,8 @@ flowchart TB
         DEP_HOME_BOOKSTACK_WEB["bookstack-web"]
         DEP_HOME_HOME_PIHOLE_1["home-pihole-1 (VIP 192.168.1.53)"]
         DEP_HOME_HOME_PIHOLE_2["home-pihole-2 (VIP 192.168.1.54)"]
-        DEP_HOME_HOME_SCRYPTED["home-scrypted (hostNetwork, zack-node-01)"]
         DEP_HOME_HOMEPAGE["homepage"]
+        DEP_HOME_SCRYPTED["scrypted (hostNetwork, zack-node-01)"]
         DEP_HOME_UPTIME_KUMA["uptime-kuma"]
         RP_HOME["reverse-proxy (5 IngressRoutes and EndpointSlices)"]
     end
@@ -67,7 +67,7 @@ flowchart TB
     SVC_TRAEFIK --> DEP_HOME_HOMEPAGE
     SVC_TRAEFIK --> DEP_HOME_HOME_PIHOLE_1
     SVC_TRAEFIK --> DEP_HOME_HOME_PIHOLE_2
-    SVC_TRAEFIK --> DEP_HOME_HOME_SCRYPTED
+    SVC_TRAEFIK --> DEP_HOME_SCRYPTED
     SVC_TRAEFIK --> DEP_HOME_UPTIME_KUMA
     SVC_TRAEFIK --> DEP_KUBE_SYSTEM_HOME_HEADLAMP
     SVC_TRAEFIK --> SVC_KUBE_SYSTEM_TRAEFIK_DASHBOARD
@@ -170,7 +170,7 @@ flowchart LR
 | `pihole-2.teegeedoubleyou.work` | `Ingress` | `home` | `home-pihole-2-web:http` | `pihole-2-tls-secret` | `letsencrypt-cluster-issuer` |
 | `plex.teegeedoubleyou.work` | `IngressRoute` | `home` | `plex-ui-backend:32400` | `plex-ui-tls` | `letsencrypt-cluster-issuer` |
 | `proxmox.teegeedoubleyou.work` | `IngressRoute` | `home` | `proxmox-ui-backend:8006` | `proxmox-ui-tls` | `letsencrypt-cluster-issuer` |
-| `scrypted.teegeedoubleyou.work` | `Ingress` | `home` | `home-scrypted:11080` | `scrypted-tls-secret` | `letsencrypt-cluster-issuer` |
+| `scrypted.teegeedoubleyou.work` | `Ingress` | `home` | `scrypted:11080` | `scrypted-tls-secret` | `letsencrypt-cluster-issuer` |
 | `synology.teegeedoubleyou.work` | `IngressRoute` | `home` | `synology-ui-backend:5001` | `synology-ui-tls` | `letsencrypt-cluster-issuer` |
 | `unifi.teegeedoubleyou.work` | `IngressRoute` | `home` | `unifi-ui-backend:443` | `unifi-ui-tls` | `letsencrypt-cluster-issuer` |
 | `uptime-kuma.teegeedoubleyou.work` | `Ingress` | `home` | `uptime-kuma:80` | `uptime-kuma-tls-secret` | `letsencrypt-cluster-issuer` |

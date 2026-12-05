@@ -1,25 +1,25 @@
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: home-scrypted
+  name: scrypted
   namespace: home
   labels:
     app.kubernetes.io/name: scrypted
-    app.kubernetes.io/instance: home
+    app.kubernetes.io/instance: scrypted
     app.kubernetes.io/version: latest
 spec:
-  replicas: 0
+  replicas: 1
   strategy:
     type: Recreate
   selector:
     matchLabels:
       app.kubernetes.io/name: scrypted
-      app.kubernetes.io/instance: home
+      app.kubernetes.io/instance: scrypted
   template:
     metadata:
       labels:
         app.kubernetes.io/name: scrypted
-        app.kubernetes.io/instance: home
+        app.kubernetes.io/instance: scrypted
     spec:
       hostNetwork: true
       dnsPolicy: ClusterFirstWithHostNet
