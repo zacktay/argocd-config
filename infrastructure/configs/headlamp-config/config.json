@@ -1,0 +1,5 @@
+{
+  "name": "headlamp-config",
+  "namespace": "kube-system",
+  "syncWave": "1"
+}
