@@ -41,9 +41,9 @@ spec:
       syncPolicy:
         automated:
           prune: false
-          selfHeal: false
+          selfHeal: true
         syncOptions:
-          - CreateNamespace=false
+          - CreateNamespace=true
           - ServerSideApply=true
           - RespectIgnoreDifferences=true
         retry:
@@ -53,8 +53,17 @@ spec:
             factor: 2
             maxDuration: 3m
   templatePatch: |
-    {{- if and (hasKey . "ignoreDifferences") (gt (len .ignoreDifferences) 0) }}
+    {{- $hasPrune := and (hasKey . "prune") .prune }}
+    {{- $hasIgnore := and (hasKey . "ignoreDifferences") (gt (len .ignoreDifferences) 0) }}
+    {{- if or $hasPrune $hasIgnore }}
     spec:
+      {{- if $hasPrune }}
+      syncPolicy:
+        automated:
+          prune: true
+      {{- end }}
+      {{- if $hasIgnore }}
       ignoreDifferences:
         {{- toYaml .ignoreDifferences | nindent 4 }}
+      {{- end }}
     {{- end }}

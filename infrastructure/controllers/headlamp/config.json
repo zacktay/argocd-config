@@ -6,5 +6,6 @@
   "chart": "headlamp",
   "targetRevision": "0.43.0",
   "releaseName": "home",
+  "prune": true,
   "ignoreDifferences": []
 }
