@@ -6,7 +6,7 @@ This document is generated automatically from the repository manifests by `scrip
 
 - **Sources scanned:** `infrastructure/`, `apps/`, `home/` (Helm umbrella chart)
 - **Namespaces represented:** 8 (`argocd`, `cert-manager`, `home`, `kube-system`, `longhorn-system`, `metallb-system`, `vault`, `vault-secrets-operator-system`)
-- **Managed Kubernetes resources parsed:** 98 (plus 16 Argo CD `Application` definitions)
+- **Managed Kubernetes resources parsed:** 98 (plus 17 Argo CD `Application` definitions)
 - **Regenerate locally:** `python3 scripts/generate-architecture.py`
 
 ## Namespace inventory and network traffic flow
@@ -141,6 +141,7 @@ flowchart LR
 | `cert-manager` | `cert-manager` | `cert-manager` | `v1.20.2` | ApplicationSet config |
 | `cert-manager-config` | `cert-manager` | `infrastructure/configs/cert-manager-config` | `main` | ApplicationSet config |
 | `trust-manager` | `cert-manager` | `trust-manager` | `v0.22.1` | ApplicationSet config |
+| `home-base` | `home` | `apps/home-base` | `main` | ApplicationSet config |
 | `homepage` | `home` | `apps/homepage` | `main` | ApplicationSet config |
 | `reverse-proxy` | `home` | `apps/reverse-proxy` | `main` | ApplicationSet config |
 | `headlamp` | `kube-system` | `headlamp` | `0.43.0` | ApplicationSet config |
