@@ -143,7 +143,7 @@ flowchart LR
 | `trust-manager` | `cert-manager` | `trust-manager` | `v0.22.1` | ApplicationSet config |
 | `headlamp-config` | `kube-system` | `infrastructure/configs/headlamp-config` | `main` | ApplicationSet config |
 | `traefik-config` | `kube-system` | `infrastructure/configs/traefik-config` | `main` | ApplicationSet config |
-| `longhorn` | `longhorn-system` | `longhorn` | `1.6.1` | Application |
+| `longhorn` | `longhorn-system` | `longhorn` | `1.6.1` | ApplicationSet config |
 | `longhorn-config` | `longhorn-system` | `infrastructure/configs/longhorn-config` | `main` | ApplicationSet config |
 | `metallb` | `metallb-system` | `metallb` | `0.15.3` | ApplicationSet config |
 | `metallb-config` | `metallb-system` | `infrastructure/configs/metallb-config` | `main` | ApplicationSet config |
