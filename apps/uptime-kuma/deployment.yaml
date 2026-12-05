@@ -1,25 +1,25 @@
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: home-uptime-kuma
+  name: uptime-kuma
   namespace: home
   labels:
     app.kubernetes.io/name: uptime-kuma
-    app.kubernetes.io/instance: home
+    app.kubernetes.io/instance: uptime-kuma
     app.kubernetes.io/version: "2"
 spec:
-  replicas: 0
+  replicas: 1
   strategy:
     type: Recreate
   selector:
     matchLabels:
       app.kubernetes.io/name: uptime-kuma
-      app.kubernetes.io/instance: home
+      app.kubernetes.io/instance: uptime-kuma
   template:
     metadata:
       labels:
         app.kubernetes.io/name: uptime-kuma
-        app.kubernetes.io/instance: home
+        app.kubernetes.io/instance: uptime-kuma
     spec:
       securityContext:
         fsGroup: 2000
