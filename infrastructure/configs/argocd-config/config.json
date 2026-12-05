@@ -1,0 +1,5 @@
+{
+  "name": "argocd-config",
+  "namespace": "argocd",
+  "syncWave": "1"
+}

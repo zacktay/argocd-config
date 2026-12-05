@@ -6,7 +6,7 @@ This document is generated automatically from the repository manifests by `scrip
 
 - **Sources scanned:** `infrastructure/`, `home/` (Helm umbrella chart)
 - **Namespaces represented:** 8 (`argocd`, `cert-manager`, `home`, `kube-system`, `longhorn-system`, `metallb-system`, `vault`, `vault-secrets-operator-system`)
-- **Managed Kubernetes resources parsed:** 97 (plus 7 Argo CD `Application` definitions)
+- **Managed Kubernetes resources parsed:** 98 (plus 8 Argo CD `Application` definitions)
 - **Regenerate locally:** `python3 scripts/generate-architecture.py`
 
 ## Namespace inventory and network traffic flow
@@ -137,6 +137,7 @@ flowchart LR
 
 | Application | Target namespace | Chart or path | Revision | Source |
 | :--- | :--- | :--- | :--- | :--- |
+| `argocd-config` | `argocd` | `infrastructure/configs/argocd-config` | `main` | ApplicationSet config |
 | `cert-manager` | `cert-manager` | `cert-manager` | `v1.20.2` | Application |
 | `traefik-config` | `kube-system` | `infrastructure/configs/traefik-config` | `main` | ApplicationSet config |
 | `longhorn` | `longhorn-system` | `longhorn` | `1.6.1` | Application |
@@ -149,7 +150,7 @@ flowchart LR
 
 | Hostname | Kind | Namespace | Backend | TLS Secret | ClusterIssuer |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| `argocd.teegeedoubleyou.work` | `IngressRoute` | `argocd` | `argocd-server:80` | `argocd-tls-secret` | unmanaged (missing Certificate) |
+| `argocd.teegeedoubleyou.work` | `IngressRoute` | `argocd` | `argocd-server:80` | `argocd-tls-secret` | `letsencrypt-cluster-issuer` |
 | `bookstack.teegeedoubleyou.work` | `Ingress` | `home` | `bookstack-web:8080` | `bookstack-tls-secret` | `letsencrypt-cluster-issuer` |
 | `homepage.teegeedoubleyou.work` | `Ingress` | `home` | `homepage:3000` | `homepage-tls-secret` | `letsencrypt-cluster-issuer` |
 | `pihole-1.teegeedoubleyou.work` | `Ingress` | `home` | `home-pihole-1-web:http` | `pihole-1-tls-secret` | `letsencrypt-cluster-issuer` |
