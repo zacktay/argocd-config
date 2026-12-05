@@ -106,6 +106,7 @@ Update this table every time you add or change a finding in Section 5 or Section
 | `FND-013` | Live implementation | Phase 0 / Audit | `cert-manager`, `trust-manager`, `argocd` | `Medium` | Live `trust-manager` `v0.22.1` confirmed (included as Step 9b); live `Application/cert-manager` is `Synced`/`Healthy` using `oci://quay.io/jetstack/charts/cert-manager` + `chart: cert-manager`; `DEF-04` has `NO_CONSUMERS`; `argocd-tls-secret` has no `Certificate` CR. | `bootstrap/projects/infrastructure-project.yaml` | `Closed (back-ported)` |
 | `FND-014` | Live implementation | Phase 0 / Audit | `argocd` | `High` | No SSH repository Secret is registered in `argocd`, while `https://github.com/zacktay/argocd-config.git` is publicly readable; `argocd --core` requires a kubeconfig context targeting namespace `argocd`. | `bootstrap/` (`https://`), local `argocd-kubeconfig` | `Closed (back-ported)` |
 | `FND-015` | Live implementation | Phase 2 / Step 1 | `track-migration-step.sh` | `Low` | VSO `1.4.0` `kubectl get vaultstaticsecret -A -o wide` prints `SYNCED=False` (stale pre-recovery timestamp) alongside `HEALTHY=True READY=True`, tripping the tracker's naive `False` regex. | `scripts/track-migration-step.sh` | `Closed (back-ported)` |
+| `FND-016` | Live implementation | Phase 3 / Steps 14, 18 | `reverse-proxy`, `bookstack`, `argocd` | `Medium` | Argo CD `v3.4.4` default `argocd-cm` excluded `discovery.k8s.io/EndpointSlice` globally, causing `ExcludedResourceWarning` on `bookstack` (1) and `reverse-proxy` (5); after enabling `EndpointSlice`, Kubernetes API server defaulted `endpoints[].conditions: {}`. | `argocd-cm`, `apps/bookstack/mysql-external.yaml`, `apps/reverse-proxy/*.yaml` | `Closed (back-ported)` |
 
 ---
 
@@ -641,6 +642,38 @@ Updated `check_certs_and_vso()` in `scripts/track-migration-step.sh` to validate
 #### Permanent back-port
 
 Back-ported to [track-migration-step.sh](../../scripts/track-migration-step.sh). Status is `Closed (back-ported)`.
+
+---
+
+### FND-016 Argo CD v3.4.4 default argocd-cm excludes discovery.k8s.io/EndpointSlice
+
+| Field | Value |
+| :--- | :--- |
+| Date UTC | `2026-12-05` |
+| Stage | `Live implementation` |
+| Phase / Step / App | Phase 3 / Steps 14 and 18 / `reverse-proxy`, `bookstack` |
+| Severity | `Medium` |
+| Related ledger row / Git SHA | Commits `d1a6e49` (`reverse-proxy`) and `84be33d` (`bookstack`) |
+
+#### Gap against written docs
+
+`spec.md` and `plan.md` assumed Argo CD `v3.4.4` reconciles `discovery.k8s.io/EndpointSlice` manifests by default.
+
+#### Observed symptom and evidence
+
+`argocd app list --core` reported `ExcludedResourceWarning(5)` on `reverse-proxy` and `ExcludedResourceWarning` on `bookstack`. Inspecting `argocd-cm.yaml` showed `resource.exclusions` lists `apiGroups: ['', discovery.k8s.io]` and `kinds: [Endpoints, EndpointSlice]`.
+
+#### Root cause
+
+Argo CD v3 defaults `argocd-cm` `resource.exclusions` to ignore `Endpoints` and `EndpointSlice` to reduce watch noise on large clusters.
+
+#### Resolution steps executed
+
+With operator approval, backed up `argocd-cm` to `~/.local/state/argocd-migration-backup/argocd-cm-pre-fnd016.yaml` and patched `argocd-cm` `resource.exclusions` to remove `discovery.k8s.io` / `EndpointSlice` while keeping `Endpoints` excluded. Hard-refresh cleared all `ExcludedResourceWarning` conditions. Added explicit `conditions: {}` to `endpoints[0]` in all 6 `EndpointSlice` manifests (`apps/bookstack/mysql-external.yaml` and `apps/reverse-proxy/{plex,proxmox,synology,unifi,wireguard}.yaml`) to match Kubernetes API server defaulting, synced both apps to `Synced / Healthy`, and re-verified all 6 HTTPS endpoints (`SSL_VERIFY=0`).
+
+#### Permanent back-port
+
+Applied to live `ConfigMap/argocd-cm` and committed in `apps/bookstack/mysql-external.yaml` and `apps/reverse-proxy/*.yaml`. Status is `Closed (back-ported)`.
 
 ---
 
