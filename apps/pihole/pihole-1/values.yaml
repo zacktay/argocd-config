@@ -1,5 +1,4 @@
 nameOverride: pihole-1
-replicaCount: 0
 persistentVolumeClaim:
   existingClaim: home-pihole-1
 serviceDns:
@@ -7,7 +6,6 @@ serviceDns:
 serviceWeb:
   loadBalancerIP: 192.168.1.53
 ingress:
-  enabled: false
   hosts:
     - pihole-1.teegeedoubleyou.work
   tls:
