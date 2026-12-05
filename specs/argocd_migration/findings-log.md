@@ -107,6 +107,7 @@ Update this table every time you add or change a finding in Section 5 or Section
 | `FND-014` | Live implementation | Phase 0 / Audit | `argocd` | `High` | No SSH repository Secret is registered in `argocd`, while `https://github.com/zacktay/argocd-config.git` is publicly readable; `argocd --core` requires a kubeconfig context targeting namespace `argocd`. | `bootstrap/` (`https://`), local `argocd-kubeconfig` | `Closed (back-ported)` |
 | `FND-015` | Live implementation | Phase 2 / Step 1 | `track-migration-step.sh` | `Low` | VSO `1.4.0` `kubectl get vaultstaticsecret -A -o wide` prints `SYNCED=False` (stale pre-recovery timestamp) alongside `HEALTHY=True READY=True`, tripping the tracker's naive `False` regex. | `scripts/track-migration-step.sh` | `Closed (back-ported)` |
 | `FND-016` | Live implementation | Phase 3 / Steps 14, 18 | `reverse-proxy`, `bookstack`, `argocd` | `Medium` | Argo CD `v3.4.4` default `argocd-cm` excluded `discovery.k8s.io/EndpointSlice` globally, causing `ExcludedResourceWarning` on `bookstack` (1) and `reverse-proxy` (5); after enabling `EndpointSlice`, Kubernetes API server defaulted `endpoints[].conditions: {}`. | `argocd-cm`, `apps/bookstack/mysql-external.yaml`, `apps/reverse-proxy/*.yaml` | `Closed (back-ported)` |
+| `FND-017` | Live implementation | Phase 3 / Step 20 | `pihole-2`, `track-migration-step.sh` | `Low` | `kubectl apply -o yaml` wraps multi-doc output in `kind: List` (making `plan.md`'s dry-run python snippet silently match nothing), and terminating old `Recreate` Pod emitted a benign `context canceled` readiness probe Warning that tripped `track-migration-step.sh --allow-pod-rollout`. | `plan.md`, `test-plan.md` | `Resolved (back-port pending)` |
 
 ---
 
@@ -674,6 +675,41 @@ With operator approval, backed up `argocd-cm` to `~/.local/state/argocd-migratio
 #### Permanent back-port
 
 Applied to live `ConfigMap/argocd-cm` and committed in `apps/bookstack/mysql-external.yaml` and `apps/reverse-proxy/*.yaml`. Status is `Closed (back-ported)`.
+
+---
+
+### FND-017 Dry-run List wrapping and benign Recreate termination probe warning on Step 20
+
+| Field | Value |
+| :--- | :--- |
+| Date UTC | `2026-12-05` |
+| Stage | `Live implementation` |
+| Phase / Step / App | Phase 3 / Step 20 / `pihole-2`, `track-migration-step.sh` |
+| Severity | `Low` |
+| Related ledger row / Git SHA | Step 20 `pihole-2` at `1bf6603` |
+
+#### Gap against written docs
+
+Two verification edge cases surfaced during Step 20:
+1. The live SSA dry-run assertion in `plan.md` iterated `yaml.safe_load_all(sys.stdin)` directly for `d.get("kind") == "Deployment"`, without unwrapping `kind: List` or asserting `found == True`.
+2. `track-migration-step.sh snapshot --allow-pod-rollout` flagged a benign `Warning Unhealthy` (`Readiness probe errored ... context canceled`) emitted on the terminating old Pod during the planned `Recreate` rollout.
+
+#### Observed symptom and evidence
+
+1. First dry-run invocation exited `0` without printing `Dry-run containers:` because `kubectl apply --server-side --dry-run=server -o yaml` emits a `kind: List` object (`items: [...]`).
+2. Post-sync snapshot `~/.local/state/argocd-migration-backup/steps/20-pihole-2/` exited `2` solely on `Warning Unhealthy pod/home-pihole-2-5b68b68969-w6lrh Readiness probe errored and resulted in unknown state: rpc error: code = Canceled desc = context canceled`, while the replacement Pod `home-pihole-2-b8dc6664-qw4np` had zero warnings and zero restarts.
+
+#### Root cause
+
+`kubectl apply -o yaml` emits a single `List` manifest when given multi-document stdin, and kubelet cancels any in-flight readiness probe with `context canceled` when terminating a `Recreate` Pod.
+
+#### Resolution steps executed
+
+Re-ran the dry-run assertion unwrapping `items` and asserting `found == True`, confirming `Dry-run containers: ['pihole']`. Verified `home-pihole-2-b8dc6664-qw4np` (`1/1 Running`, `0` restarts), UDP/TCP/external DNS on `192.168.1.54`, HTTPS `/admin/login` (`200`, `SSL_VERIFY=0`), original PV `pvc-7a939ad8-fc1e-43a4-a173-157ebbf98295` with `Prune=false`, and zero errors in FTL startup logs.
+
+#### Permanent back-port
+
+Apply the `kind: List` unwrap on Step 21 (`pihole-1`) and back-port to `plan.md` / `test-plan.md` during Phase 5 docs cleanup. Status is `Resolved (back-port pending)`.
 
 ---
 
