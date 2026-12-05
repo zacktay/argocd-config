@@ -6,7 +6,7 @@ This document is generated automatically from the repository manifests by `scrip
 
 - **Sources scanned:** `infrastructure/`, `apps/`, `home/` (Helm umbrella chart)
 - **Namespaces represented:** 8 (`argocd`, `cert-manager`, `home`, `kube-system`, `longhorn-system`, `metallb-system`, `vault`, `vault-secrets-operator-system`)
-- **Managed Kubernetes resources parsed:** 98 (plus 20 Argo CD `Application` definitions)
+- **Managed Kubernetes resources parsed:** 98 (plus 21 Argo CD `Application` definitions)
 - **Regenerate locally:** `python3 scripts/generate-architecture.py`
 
 ## Namespace inventory and network traffic flow
@@ -144,6 +144,7 @@ flowchart LR
 | `bookstack` | `home` | `apps/bookstack` | `main` | ApplicationSet config |
 | `home-base` | `home` | `apps/home-base` | `main` | ApplicationSet config |
 | `homepage` | `home` | `apps/homepage` | `main` | ApplicationSet config |
+| `pihole-2` | `home` | `pihole` | `2.36.0` | ApplicationSet config |
 | `reverse-proxy` | `home` | `apps/reverse-proxy` | `main` | ApplicationSet config |
 | `scrypted` | `home` | `apps/scrypted` | `main` | ApplicationSet config |
 | `uptime-kuma` | `home` | `apps/uptime-kuma` | `main` | ApplicationSet config |

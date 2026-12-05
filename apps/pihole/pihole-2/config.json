@@ -1,0 +1,9 @@
+{
+  "name": "pihole-2",
+  "namespace": "home",
+  "syncWave": "3",
+  "repoURL": "https://mojo2600.github.io/pihole-kubernetes",
+  "chart": "pihole",
+  "targetRevision": "2.36.0",
+  "releaseName": "home"
+}

@@ -1,0 +1,85 @@
+enabled: true
+replicaCount: 1
+strategyType: Recreate
+serviceDhcp:
+  enabled: false
+resources:
+  limits:
+    cpu: 2000m
+    memory: 2Gi
+  requests:
+    cpu: 1000m
+    memory: 1Gi
+persistentVolumeClaim:
+  enabled: true
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false
+  accessModes:
+    - ReadWriteOnce
+  size: "1Gi"
+  storageClass: "longhorn"
+admin:
+  enabled: true
+  existingSecret: "pihole-secret"
+  passwordKey: "password"
+extraEnvVars:
+  FTLCONF_dns_listeningMode: 'all'
+  TZ: Asia/Singapore
+  FTLCONF_dns_hosts: |
+    192.168.2.3    homeassistant.local;
+    192.168.1.20   scrypted.teegeedoubleyou.work;
+    192.168.1.20   uptime-kuma.teegeedoubleyou.work;
+    192.168.1.20   vault.teegeedoubleyou.work;
+    192.168.1.20   headlamp.teegeedoubleyou.work;
+    192.168.1.20   traefik.teegeedoubleyou.work;
+    192.168.1.20   longhorn.teegeedoubleyou.work;
+    192.168.1.20   pihole-1.teegeedoubleyou.work;
+    192.168.1.20   pihole-2.teegeedoubleyou.work;
+    192.168.1.20   proxmox.teegeedoubleyou.work;
+    192.168.1.20   wireguard.teegeedoubleyou.work;
+    192.168.1.20   homepage.teegeedoubleyou.work;
+    192.168.1.20   bookstack.teegeedoubleyou.work;
+    192.168.1.20   plex.teegeedoubleyou.work;
+    192.168.1.20   synology.teegeedoubleyou.work;
+    192.168.1.20   unifi.teegeedoubleyou.work;
+    192.168.1.20   argocd.teegeedoubleyou.work;
+
+DNS1: "1.1.1.1"
+DNS2: "1.0.0.1"
+adlists:
+  - https://reddestdream.github.io/Projects/MinimalHosts/etc/MinimalHostsBlocker/minimalhosts
+  - https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts
+  - https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/pro.plus.txt
+  - https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/tif.medium.txt
+whitelist:
+  - msmetrics.ws.sonos.com
+capabilities:
+  add:
+    - CHOWN
+    - NET_BIND_SERVICE
+    - NET_RAW
+    - NET_ADMIN
+    - SYS_NICE
+    - SYS_TIME
+podDnsConfig:
+  enabled: true
+  policy: "None"
+  nameservers:
+    - 127.0.0.1
+    - 1.1.1.1
+serviceDns:
+  type: LoadBalancer
+  annotations:
+    metallb.io/allow-shared-ip: pihole-svc
+serviceWeb:
+  type: LoadBalancer
+  annotations:
+    metallb.io/allow-shared-ip: pihole-svc
+ingress:
+  enabled: true
+  ingressClassName: traefik
+  annotations:
+    cert-manager.io/cluster-issuer: "letsencrypt-cluster-issuer"
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+  path: /
+  pathType: ImplementationSpecific
