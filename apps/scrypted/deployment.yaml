@@ -6,7 +6,7 @@ metadata:
   labels:
     app.kubernetes.io/name: scrypted
     app.kubernetes.io/instance: scrypted
-    app.kubernetes.io/version: latest
+    app.kubernetes.io/version: "0.147.0"
 spec:
   replicas: 1
   strategy:
@@ -27,7 +27,7 @@ spec:
       containers:
         - name: scrypted
           securityContext: {}
-          image: koush/scrypted:latest
+          image: koush/scrypted:v0.147.0-noble-full
           imagePullPolicy: IfNotPresent
           ports:
             - name: http

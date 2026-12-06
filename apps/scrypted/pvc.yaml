@@ -8,7 +8,7 @@ metadata:
   labels:
     app.kubernetes.io/name: scrypted
     app.kubernetes.io/instance: home
-    app.kubernetes.io/version: latest
+    app.kubernetes.io/version: "0.147.0"
 spec:
   accessModes:
     - ReadWriteOnce
