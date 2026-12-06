@@ -4,6 +4,6 @@
   "syncWave": "3",
   "repoURL": "https://mojo2600.github.io/pihole-kubernetes",
   "chart": "pihole",
-  "targetRevision": "2.36.0",
+  "targetRevision": "2.39.0",
   "releaseName": "pihole-2"
 }
