@@ -10,7 +10,7 @@ usage() {
 	cat <<'EOF'
 Usage:
   track-migration-step.sh log <logfile> <phase> <step> <app> <action> <git_sha> <why> <evidence> <result> <rollback_cmd>
-  track-migration-step.sh snapshot [--pre] [--allow-pod-rollout] [--baseline-pods <file>] [--baseline-events <file>] <step-id> <app> <namespace> [backup-dir]
+  track-migration-step.sh snapshot [--pre] [--allow-pod-rollout] [--allow-namespace-rollout] [--baseline-pods <file>] [--baseline-events <file>] <step-id> <app> <namespace> [backup-dir]
   track-migration-step.sh --help
 
 Subcommands:
@@ -23,6 +23,10 @@ Subcommands:
             and pre-events.txt without overwriting them during the post-sync snapshot.
             Pass --allow-pod-rollout on planned Recreate cutovers (Steps 20 and 21) to allow
             Pod UID replacement while still enforcing zero container restarts on the new Pod.
+            Pass --allow-namespace-rollout on multi-component controller upgrades (such as
+            longhorn-system, where csi-*, engine-image-*, and instance-manager-* Pods do not
+            contain the app name) to allow UID replacement across the target namespace while
+            enforcing Running/Succeeded status and zero restarts on every Pod in that namespace.
             Pass --baseline-pods <file> (for example steps/20-pihole-2/post-pods.txt) and
             --baseline-events <file> during hold-window checks so post-rollout stability and
             new Warning events are strictly enforced.
@@ -172,30 +176,31 @@ check_pvc_baseline() {
 	local live_pvc_file="$2"
 	local anomalies_file="$3"
 
-	if [ ! -f "$baseline_file" ]; then
-		return 0
+	if [ -f "$baseline_file" ]; then
+		# Parse baseline rows: PVC PV SIZE (matches Phase 0 pvc-baseline.txt)
+		local base_pvc base_pv base_size
+		while read -r base_pvc base_pv base_size _rest; do
+			if [ -z "$base_pvc" ] || [ "$base_pvc" = "PVC" ]; then
+				continue
+			fi
+			local live_line
+			live_line="$(awk -v name="$base_pvc" 'NR > 1 && $1 == name { print; exit }' "$live_pvc_file" 2>/dev/null || true)"
+			if [ -z "$live_line" ]; then
+				printf 'ANOMALY [PVC]: baseline PVC %s (PV %s) is missing in live cluster\n' "$base_pvc" "$base_pv" >> "$anomalies_file"
+				continue
+			fi
+			local live_pv
+			live_pv="$(printf '%s\n' "$live_line" | awk '{ print $3 }')"
+			if [ "$live_pv" != "$base_pv" ]; then
+				printf 'ANOMALY [PVC]: PVC %s changed bound PV from %s to %s\n' "$base_pvc" "$base_pv" "$live_pv" >> "$anomalies_file"
+			fi
+		done < "$baseline_file"
 	fi
 
-	# Parse baseline rows: PVC PV SIZE (matches Phase 0 pvc-baseline.txt)
-	local base_pvc base_pv base_size
-	while read -r base_pvc base_pv base_size _rest; do
-		if [ -z "$base_pvc" ] || [ "$base_pvc" = "PVC" ]; then
-			continue
-		fi
-		local live_line
-		live_line="$(awk -v name="$base_pvc" 'NR > 1 && $1 == name { print; exit }' "$live_pvc_file" 2>/dev/null || true)"
-		if [ -z "$live_line" ]; then
-			printf 'ANOMALY [PVC]: baseline PVC %s (PV %s) is missing in live cluster\n' "$base_pvc" "$base_pv" >> "$anomalies_file"
-			continue
-		fi
-		local live_pv
-		live_pv="$(printf '%s\n' "$live_line" | awk '{ print $3 }')"
-		if [ "$live_pv" != "$base_pv" ]; then
-			printf 'ANOMALY [PVC]: PVC %s changed bound PV from %s to %s\n' "$base_pvc" "$base_pv" "$live_pv" >> "$anomalies_file"
-		fi
-	done < "$baseline_file"
-
 	# Verify every Argo CD adopted PVC in home retains Prune=false
+	if [ ! -f "$live_pvc_file" ]; then
+		return 0
+	fi
 	local pvc status pv size prune_opt tracking_id
 	while read -r pvc status pv size prune_opt tracking_id _rest; do
 		if [ -z "$pvc" ] || [ "$pvc" = "PVC" ] || [ "$pvc" = "No" ] || [ "$pvc" = "ERROR:" ]; then
@@ -267,12 +272,14 @@ check_pod_rollout_health() {
 	local live_pods_file="$2"
 	local app="$3"
 	local anomalies_file="$4"
+	local allow_namespace_rollout="${5:-false}"
 	if [ ! -f "$live_pods_file" ]; then
 		return 0
 	fi
 
 	# 1. For every pre-existing Pod NOT belonging to the rolled-out app, enforce strict UID + restart delta.
-	if [ -f "$pre_pods_file" ]; then
+	# Skipped when --allow-namespace-rollout is set (e.g., longhorn-system).
+	if [ "$allow_namespace_rollout" != "true" ] && [ -f "$pre_pods_file" ]; then
 		local base_name base_uid base_status base_restarts base_node _rest
 		while read -r base_name base_uid base_status base_restarts base_node _rest; do
 			if [ -z "$base_name" ] || [ "$base_name" = "NAME" ] || [ "$base_name" = "No" ] || [ "$base_name" = "ERROR:" ]; then
@@ -301,25 +308,38 @@ check_pod_rollout_health() {
 		done < "$pre_pods_file"
 	fi
 
-	# 2. For the rolled-out app's new Pod(s), require Running/Succeeded and zero restarts.
+	# 2. For the rolled-out Pod(s) (matching app, or every Pod in the namespace under --allow-namespace-rollout),
+	# require Running/Succeeded and zero restarts.
 	local pod_name pod_uid pod_status pod_restarts _rest2
+	local checked_pods=0
 	while read -r pod_name pod_uid pod_status pod_restarts _rest2; do
 		if [ -z "$pod_name" ] || [ "$pod_name" = "NAME" ] || [ "$pod_name" = "No" ] || [ "$pod_name" = "ERROR:" ]; then
 			continue
 		fi
-		case "$pod_name" in
-			*"$app"*)
-				if [ "$pod_status" != "Running" ] && [ "$pod_status" != "Succeeded" ]; then
-					printf 'ANOMALY [POD]: rolled-out Pod %s has status %s after rollout\n' "$pod_name" "$pod_status" >> "$anomalies_file"
-				fi
-				local new_sum
-				new_sum="$(sum_restarts "$pod_restarts")"
-				if [ "$new_sum" -gt 0 ]; then
-					printf 'ANOMALY [POD]: rolled-out Pod %s has %s container restarts after rollout\n' "$pod_name" "$new_sum" >> "$anomalies_file"
-				fi
-				;;
-		esac
+		local should_check="false"
+		if [ "$allow_namespace_rollout" = "true" ]; then
+			should_check="true"
+		else
+			case "$pod_name" in
+				*"$app"*) should_check="true" ;;
+			esac
+		fi
+		if [ "$should_check" = "true" ]; then
+			checked_pods=$((checked_pods + 1))
+			if [ "$pod_status" != "Running" ] && [ "$pod_status" != "Succeeded" ]; then
+				printf 'ANOMALY [POD]: rolled-out Pod %s has status %s after rollout\n' "$pod_name" "$pod_status" >> "$anomalies_file"
+			fi
+			local new_sum
+			new_sum="$(sum_restarts "$pod_restarts")"
+			if [ "$new_sum" -gt 0 ]; then
+				printf 'ANOMALY [POD]: rolled-out Pod %s has %s container restarts after rollout\n' "$pod_name" "$new_sum" >> "$anomalies_file"
+			fi
+		fi
 	done < "$live_pods_file"
+
+	if [ "$allow_namespace_rollout" = "true" ] && [ "$checked_pods" -eq 0 ]; then
+		printf 'ANOMALY [POD]: zero Pods observed in target namespace during %s namespace rollout\n' "$app" >> "$anomalies_file"
+	fi
 }
 
 check_events() {
@@ -445,6 +465,7 @@ PY
 cmd_snapshot() {
 	local mode="post"
 	local allow_pod_rollout="false"
+	local allow_namespace_rollout="false"
 	local explicit_baseline_pods=""
 	local explicit_baseline_events=""
 
@@ -456,6 +477,10 @@ cmd_snapshot() {
 				;;
 			--allow-pod-rollout)
 				allow_pod_rollout="true"
+				shift
+				;;
+			--allow-namespace-rollout)
+				allow_namespace_rollout="true"
 				shift
 				;;
 			--baseline-pods)
@@ -563,8 +588,10 @@ cmd_snapshot() {
 
 	check_pvc_baseline "${backup_dir}/pvc-baseline.txt" "$home_pvcs_file" "$anomalies_file"
 
-	if [ "$allow_pod_rollout" = "true" ]; then
-		check_pod_rollout_health "${step_dir}/pre-pods.txt" "${step_dir}/post-pods.txt" "$app" "$anomalies_file"
+	if [ "$allow_namespace_rollout" = "true" ]; then
+		check_pod_rollout_health "${step_dir}/pre-pods.txt" "${step_dir}/post-pods.txt" "$app" "$anomalies_file" "true"
+	elif [ "$allow_pod_rollout" = "true" ]; then
+		check_pod_rollout_health "${step_dir}/pre-pods.txt" "${step_dir}/post-pods.txt" "$app" "$anomalies_file" "false"
 	elif [ -n "$explicit_baseline_pods" ]; then
 		if [ ! -f "$explicit_baseline_pods" ]; then
 			printf 'ANOMALY [POD]: explicit --baseline-pods file not found: %s\n' "$explicit_baseline_pods" >> "$anomalies_file"

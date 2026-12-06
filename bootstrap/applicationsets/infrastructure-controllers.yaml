@@ -53,14 +53,33 @@ spec:
             factor: 2
             maxDuration: 3m
   templatePatch: |
-    {{- $hasPrune := and (hasKey . "prune") .prune }}
+    {{- $disableAutomated := false }}
+    {{- if hasKey . "automated" }}
+      {{- $disableAutomated = not .automated }}
+    {{- end }}
+    {{- $hasPrune := false }}
+    {{- if and (not $disableAutomated) (hasKey . "prune") }}
+      {{- $hasPrune = .prune }}
+    {{- end }}
+    {{- $disableSelfHeal := false }}
+    {{- if and (not $disableAutomated) (hasKey . "selfHeal") }}
+      {{- $disableSelfHeal = not .selfHeal }}
+    {{- end }}
     {{- $hasIgnore := and (hasKey . "ignoreDifferences") (gt (len .ignoreDifferences) 0) }}
-    {{- if or $hasPrune $hasIgnore }}
+    {{- if or $disableAutomated $hasPrune $disableSelfHeal $hasIgnore }}
     spec:
-      {{- if $hasPrune }}
+      {{- if $disableAutomated }}
+      syncPolicy:
+        automated: null
+      {{- else if or $hasPrune $disableSelfHeal }}
       syncPolicy:
         automated:
+          {{- if $hasPrune }}
           prune: true
+          {{- end }}
+          {{- if $disableSelfHeal }}
+          selfHeal: false
+          {{- end }}
       {{- end }}
       {{- if $hasIgnore }}
       ignoreDifferences:
