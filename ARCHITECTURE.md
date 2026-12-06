@@ -6,7 +6,7 @@ This document is generated automatically from the repository manifests by `scrip
 
 - **Sources scanned:** `infrastructure/`, `apps/`
 - **Namespaces represented:** 8 (`argocd`, `cert-manager`, `home`, `kube-system`, `longhorn-system`, `metallb-system`, `vault`, `vault-secrets-operator-system`)
-- **Managed Kubernetes resources parsed:** 82 (plus 21 Argo CD `Application` definitions)
+- **Managed Kubernetes resources parsed:** 83 (plus 21 Argo CD `Application` definitions)
 - **Regenerate locally:** `python3 scripts/generate-architecture.py`
 
 ## Namespace inventory and network traffic flow
@@ -69,6 +69,7 @@ flowchart TB
     SVC_TRAEFIK --> DEP_HOME_PIHOLE_2
     SVC_TRAEFIK --> DEP_HOME_SCRYPTED
     SVC_TRAEFIK --> DEP_HOME_UPTIME_KUMA
+    SVC_TRAEFIK --> DEP_KUBE_SYSTEM_HEADLAMP
     SVC_TRAEFIK --> SVC_KUBE_SYSTEM_TRAEFIK_DASHBOARD
     SVC_TRAEFIK --> APP_LONGHORN_SYSTEM_LONGHORN
     SVC_TRAEFIK --> SVC_VAULT_VAULT
@@ -110,7 +111,7 @@ flowchart LR
         VSEC_HOME_BOOKSTACK_SECRET["Secret: home/bookstack-secret"]
         VSEC_HOME_PIHOLE_SECRET["Secret: home/pihole-secret"]
         VSEC_KUBE_SYSTEM_HEADLAMP_SECRET["Secret: kube-system/headlamp-secret"]
-        P_TLS_SECS["15 TLS Secrets across 5 namespaces"]
+        P_TLS_SECS["16 TLS Secrets across 5 namespaces"]
         P_PVCS["6 PVCs: bookstack-storage-uploads-pvc (1Gi), bookstack-uploads-pvc (500Mi), home-pihole-1 (1Gi), home-pihole-2 (1Gi), home-scrypted (10Gi), home-uptime-kuma (2Gi)"]
         P_K8S["Kubernetes API Server"]
         SA_KUBE_SYSTEM_HEADLAMP["SA kube-system/headlamp (cluster-admin)"]
@@ -174,6 +175,7 @@ flowchart LR
 | `unifi.teegeedoubleyou.work` | `IngressRoute` | `home` | `unifi-ui-backend:443` | `unifi-ui-tls` | `letsencrypt-cluster-issuer` |
 | `uptime-kuma.teegeedoubleyou.work` | `Ingress` | `home` | `uptime-kuma:80` | `uptime-kuma-tls-secret` | `letsencrypt-cluster-issuer` |
 | `wireguard.teegeedoubleyou.work` | `IngressRoute` | `home` | `wireguard-ui-backend:10086` | `wireguard-ui-tls` | `letsencrypt-cluster-issuer` |
+| `headlamp.teegeedoubleyou.work` | `Ingress` | `kube-system` | `headlamp:80` | `headlamp-tls-secret` | `letsencrypt-cluster-issuer` |
 | `traefik.teegeedoubleyou.work` | `Ingress` | `kube-system` | `traefik-dashboard:9000` | `traefik-tls-secret` | `letsencrypt-cluster-issuer` |
 | `longhorn.teegeedoubleyou.work` | `Ingress` | `longhorn-system` | `longhorn-frontend:80` | `longhorn-tls-secret` | `letsencrypt-cluster-issuer` |
 | `vault.teegeedoubleyou.work` | `Ingress` | `vault` | `vault:8200` | `tls-vault-cert` | `letsencrypt-cluster-issuer` |
