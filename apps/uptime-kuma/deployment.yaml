@@ -6,7 +6,7 @@ metadata:
   labels:
     app.kubernetes.io/name: uptime-kuma
     app.kubernetes.io/instance: uptime-kuma
-    app.kubernetes.io/version: "2"
+    app.kubernetes.io/version: "2.5.13"
 spec:
   replicas: 1
   strategy:
@@ -31,7 +31,7 @@ spec:
             runAsUser: 1000
             seccompProfile:
               type: RuntimeDefault
-          image: louislam/uptime-kuma:2
+          image: louislam/uptime-kuma:2.5.13
           imagePullPolicy: IfNotPresent
           ports:
             - name: http

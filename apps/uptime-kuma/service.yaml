@@ -6,7 +6,7 @@ metadata:
   labels:
     app.kubernetes.io/name: uptime-kuma
     app.kubernetes.io/instance: uptime-kuma
-    app.kubernetes.io/version: "2"
+    app.kubernetes.io/version: "2.5.13"
 spec:
   type: ClusterIP
   ports:
