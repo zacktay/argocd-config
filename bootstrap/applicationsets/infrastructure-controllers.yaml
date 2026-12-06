@@ -39,9 +39,6 @@ spec:
         server: https://kubernetes.default.svc
         namespace: "{{.namespace}}"
       syncPolicy:
-        automated:
-          prune: false
-          selfHeal: true
         syncOptions:
           - CreateNamespace=true
           - ServerSideApply=true
@@ -61,25 +58,18 @@ spec:
     {{- if and (not $disableAutomated) (hasKey . "prune") }}
       {{- $hasPrune = .prune }}
     {{- end }}
-    {{- $disableSelfHeal := false }}
+    {{- $selfHeal := true }}
     {{- if and (not $disableAutomated) (hasKey . "selfHeal") }}
-      {{- $disableSelfHeal = not .selfHeal }}
+      {{- $selfHeal = .selfHeal }}
     {{- end }}
     {{- $hasIgnore := and (hasKey . "ignoreDifferences") (gt (len .ignoreDifferences) 0) }}
-    {{- if or $disableAutomated $hasPrune $disableSelfHeal $hasIgnore }}
+    {{- if or (not $disableAutomated) $hasIgnore }}
     spec:
-      {{- if $disableAutomated }}
-      syncPolicy:
-        automated: null
-      {{- else if or $hasPrune $disableSelfHeal }}
+      {{- if not $disableAutomated }}
       syncPolicy:
         automated:
-          {{- if $hasPrune }}
-          prune: true
-          {{- end }}
-          {{- if $disableSelfHeal }}
-          selfHeal: false
-          {{- end }}
+          prune: {{ $hasPrune }}
+          selfHeal: {{ $selfHeal }}
       {{- end }}
       {{- if $hasIgnore }}
       ignoreDifferences:

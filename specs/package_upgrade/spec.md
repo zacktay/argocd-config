@@ -1,42 +1,50 @@
-# Argo CD stack package upgrade specification
+# Argo CD stack and k3s HA package upgrade specification
 
 ## 1. Overview and scope
 
-This specification defines the target versions, pre-upgrade compatibility checks, Server-Side Apply (SSA) remediations, phased rollout order, and verification gates for upgrading all Argo CD-managed packages in the homelab Kubernetes stack following the migration completed in [specs/argocd_migration/spec.md](../argocd_migration/spec.md).
+This specification defines the target versions, pre-upgrade compatibility checks, Server-Side Apply (SSA) remediations, multi-wave phased rollout order, and verification gates for upgrading the remaining Argo CD-managed packages, the Argo CD control plane, and the 3-node k3s HA cluster following the migration completed in [specs/argocd_migration/spec.md](../argocd_migration/spec.md).
+
+Four application upgrades originally in this scope already landed on `main` and are running at their target versions (`b567a0b`):
+
+- `pihole-2` chart `2.39.0` (`pihole/pihole:2026.11.0`, commit `573b2f5`)
+- `pihole-1` chart `2.39.0` (`pihole/pihole:2026.11.0`, commit `ec04e9c`)
+- `uptime-kuma` image `louislam/uptime-kuma:2.5.13` (commit `6b33641`)
+- `scrypted` image `koush/scrypted:v0.147.0-noble-full` (commit `b567a0b`)
 
 ### Goals
 
-1. Upgrade all 7 upstream Helm charts across 8 Argo CD Applications (`metallb`, `cert-manager`, `trust-manager`, `vault-secrets-operator`, `longhorn`, `headlamp`, `pihole-1`, `pihole-2`) to verified current stable releases.
-2. Upgrade and pin all 4 Kustomize container workloads (`homepage`, `uptime-kuma`, `bookstack`, `scrypted`) to registry-verified explicit version tags, eliminating `:latest` and floating major tag drift for deterministic GitOps rollouts and rollbacks.
-3. Remediate verified breaking changes and SSA field-ownership traps before syncing (`UPG-01` through `UPG-10`), including live-proven container merge collisions on `vault-secrets-operator` and `metallb`.
-4. Bring Longhorn from EOL `1.6.1` to Kubernetes `1.35`-supported `1.13.0` via the mandatory sequential 7-hop minor upgrade chain without data loss or volume detachment failures.
-5. Preserve zero-downtime dual Pi-hole DNS, intact Longhorn PV bindings, valid TLS across all 16 HTTPS endpoints, and full Vault Secrets Operator synchronization throughout the upgrade.
+1. Upgrade the remaining 6 upstream Helm charts (`headlamp`, `cert-manager`, `trust-manager`, `vault-secrets-operator`, `metallb`, `longhorn`) to verified current stable releases.
+2. Upgrade and pin the remaining 2 Kustomize workloads (`homepage`, `bookstack`), eliminating the last floating `:latest` tag in `apps/`.
+3. Remediate verified breaking changes and SSA field-ownership traps before syncing (`UPG-01` through `UPG-13`), including live-proven container merge collisions on `vault-secrets-operator` and `metallb`, Helm 4 diffs in Argo CD `v3.5`, and Traefik chart `v40.x` `service.spec.*` changes in k3s.
+4. Bring Longhorn from EOL `1.6.1` to Kubernetes `1.35` and `1.36`-supported `1.13.0` (with safe intermediate parking points at `1.11.3` and `1.12.2`) via the mandatory sequential 7-hop minor upgrade chain without data loss or volume detachment failures.
+5. Upgrade the Argo CD control plane (`v3.4.4 -> v3.5.10 -> v3.6.4`) so Argo CD officially supports Kubernetes `1.36` (`>=1.34` and `<1.38`) and absorbs Helm 3 -> Helm 4 render changes before upgrading k3s.
+6. Perform a two-wave rolling 3-node k3s HA server upgrade: **Wave 6A** (`v1.35.4+k3s1 -> v1.35.11+k3s1`, de-risking `config.yaml`, node drains, and bundled Traefik chart `v40.x` on Kubernetes `1.35`), followed by **Wave 6B** (`v1.35.11+k3s1 -> v1.36.7+k3s1`), strictly one node at a time while preserving `etcd` quorum, Vault HA Raft quorum, Longhorn volume health, dual Pi-hole DNS, and all 16 HTTPS endpoints.
+7. Structure the entire upgrade into **independent stopping waves (Wave 0 through Wave 6B)** so the cluster can pause safely for days or weeks between waves rather than upgrading everything in one session.
 
 ### Non-goals
 
-- Upgrading the underlying k3s HA distribution (`v1.35.4+k3s1`), Ubuntu `26.04 LTS` nodes, bundled Traefik (`39.0.701+up39.0.7` / `3.6.13`), out-of-band Vault Helm release (`0.32.0` / `1.21.2`, kept out-of-band per `FND-012`), or out-of-band `cloudflare-kubernetes-gateway` (`v0.8.2`).
+- Upgrading Ubuntu `26.04 LTS` host OS kernels, the out-of-band Vault Helm release (`0.32.0` / `1.21.2`, kept out-of-band per `FND-012`), or out-of-band `cloudflare-kubernetes-gateway` (`v0.8.2`).
 - Upgrading `uptime-kuma` to pre-release `3.0.0-beta.4` or `scrypted` to `beta` tags.
-- Upgrading the Argo CD control plane (`v3.4.4` -> `v3.5.10` -> `v3.6.4`) concurrently with workload upgrades. Argo CD itself is documented as an optional, isolated Phase 5 out-of-band track after all workload upgrades stabilize.
 - Migrating external LAN services (`192.168.1.1`, `.5`, `.6`, `.10`, `.254`) or modifying their MariaDB/host OS software (except taking a pre-upgrade MariaDB backup before BookStack `26.9.3`).
 
 ### Operational constraints (single live environment)
 
 This homelab runs on a single live 3-node k3s HA cluster with no staging environment. Every upgrade step must obey six non-destructive rules carried forward from [specs/argocd_migration/spec.md](../argocd_migration/spec.md#operational-constraints-single-live-environment):
 
-1. **Zero data loss and snapshot-first discipline.** Take fresh Longhorn snapshots of all 6 `home` PVCs, export off-cluster copies of small critical stateful data (Uptime Kuma SQLite DB, Pi-hole config/teleporter, Scrypted config), take a Vault Raft snapshot (or verify Vault backup), export a BookStack MariaDB SQL dump on `192.168.1.6`, and confirm all 9 Longhorn PVs remain `reclaimPolicy: Retain` and all 6 `home` PVCs carry `argocd.argoproj.io/sync-options: Prune=false` before changing any version. (In-cluster Longhorn snapshots live inside Longhorn itself and do not protect against a Longhorn control-plane or replica-metadata failure.)
-2. **No cascade deletion and no controller auto-pruning by default.** Keep `preserveResourcesOnDeletion: true` on all 4 `ApplicationSet`s, keep zero `resources-finalizer.argocd.argoproj.io` finalizers, and keep `infrastructure-controllers` on `prune: false` by default (only stateless UI `headlamp` opts into `prune: true` via `templatePatch` in commit `7c7a224`).
-3. **Read-only render and live SSA dry-run gate before every bump.** Every Helm chart and Kustomize upgrade must pass `helm template` or `kubectl kustomize`, live `kubectl apply --server-side --force-conflicts --dry-run=server`, container-list inspection (unwrapping `kind: List` per `FND-017`), and `python3 scripts/generate-architecture.py --check` before pushing to `main`. Re-run live SSA dry-runs for `headlamp`, `pihole-2`, and `pihole-1` against post-Phase-6 manifests (`6df9cee`), and offline-render all 7 Longhorn hops before starting Hop 1.
-4. **Control automated sync and `selfHeal` during pre-sync remediations.** Following commit `7c7a224`, all 4 `ApplicationSet`s run with `automated` sync and `selfHeal: true` enabled (`prune: true` on configs, apps, and `headlamp`; `prune: false` on the remaining 5 controllers). `bootstrap/applicationsets/infrastructure-controllers.yaml` supports optional `"automated": false` and `"selfHeal": false` per-controller toggles in `config.json` via `templatePatch`. Use `"automated": false` in a prep commit before executing `UPG-01` (VSO) and `UPG-02` (MetalLB) so `selfHeal: true` does not revert pre-sync JSON patches, then remove it after sync.
-5. **Mandatory Argo CD and k3s HA SME pre-deployment gate.** Before executing live upgrades, a dedicated Argo CD and k3s HA reviewer must audit and approve this spec alongside [plan.md](./plan.md), [test-plan.md](./test-plan.md), and [findings-log.md](./findings-log.md).
-6. **Real-time read-only execution tracking and findings logging.** Record every live upgrade step in an append-only ledger (`.audit/package-upgrade.tsv`), capture forensic bundles under `~/.local/state/package-upgrade-backup/steps/` using `scripts/track-migration-step.sh` (with `--allow-pod-rollout` for Steps 1 through 11, `--allow-namespace-rollout` for Longhorn Steps 12 through 18, and Phase 0 `~/.local/state/package-upgrade-backup/pvc-baseline.txt`), and record any live deviations in [findings-log.md](./findings-log.md).
+1. **Zero data loss and snapshot-first discipline.** Take fresh Longhorn snapshots of all 6 `home` PVCs, export off-cluster copies of small critical stateful data (Uptime Kuma SQLite DB, Pi-hole config/teleporter, Scrypted config), take a Vault Raft snapshot, capture an on-demand k3s `etcd` snapshot (`k3s etcd-snapshot save`) plus `/var/lib/rancher/k3s/server/token` backup, export a BookStack MariaDB SQL dump on `192.168.1.6`, verify `open-iscsi` is not `2.1.12` on all 3 nodes, confirm all 9 Longhorn volumes have `numberOfReplicas >= 2`, and confirm all 9 Longhorn PVs (6 in `home` plus 3 `data-vault-0..2` in `vault`) remain `reclaimPolicy: Retain` with `Prune=false` on `home` PVCs.
+2. **No cascade deletion and no controller auto-pruning by default.** Keep `preserveResourcesOnDeletion: true` on all 4 `ApplicationSet`s, keep zero `resources-finalizer.argocd.argoproj.io` finalizers, and keep `infrastructure-controllers` on `prune: false` by default (only stateless UI `headlamp` opts into `prune: true` via `templatePatch`).
+3. **Read-only render and live SSA dry-run gate before every bump.** Every Helm chart and Kustomize upgrade must pass `helm template` or `kubectl kustomize`, live `kubectl apply --server-side --force-conflicts --dry-run=server`, container-list inspection (unwrapping `kind: List` per `FND-017`), and `python3 scripts/generate-architecture.py --check` before pushing to `main`. Re-run the live SSA dry-run for `headlamp` against post-Phase-6 manifests (`6df9cee`), and offline-render all 7 Longhorn hops before starting Wave 4A.
+4. **Explicit per-controller sync control without `null`-merge ambiguity.** [bootstrap/applicationsets/infrastructure-controllers.yaml](../../bootstrap/applicationsets/infrastructure-controllers.yaml) omits `spec.syncPolicy.automated` from its base `template` and emits `spec.syncPolicy.automated` only inside `templatePatch` when `"automated"` is not `false`. Setting `"automated": false` in a controller's `config.json` removes `spec.syncPolicy.automated` cleanly with zero Strategic Merge Patch `null` risk. Use `"automated": false` in a prep commit before Wave 3A (VSO) and Wave 3B (MetalLB) so `selfHeal: true` does not revert pre-sync JSON patches, then remove it after sync.
+5. **Mandatory Argo CD and k3s HA SME pre-deployment gate.** All SME audit findings (`C-1` through `C-4`, `H-1` through `H-3`, `M-1`, `M-2`) are incorporated here and tracked in [findings-log.md](./findings-log.md). Verify offline `argocd appset generate` before starting Wave 3A.
+6. **Real-time read-only execution tracking and findings logging.** Record every live upgrade step in `.audit/package-upgrade.tsv`, capture forensic bundles under `~/.local/state/package-upgrade-backup/steps/` using `scripts/track-migration-step.sh` (with `--allow-pod-rollout` for Waves 1–3, `--allow-namespace-rollout` for Wave 4 Longhorn hops, and Phase 0 `pvc-baseline.txt` plus `vault` PVC baseline), delete confirmed-obsolete objects under `prune: false` *before* taking the final clean post-step snapshot, and log deviations in [findings-log.md](./findings-log.md).
 
-### Cluster baseline (verified live `2026-12-05`)
+### Cluster baseline (verified `2026-12-06` at `HEAD` `b567a0b`)
 
-| Component | Managed by | Namespace | Current Git spec | Live running version / digest |
+| Component | Managed by | Namespace | Current Git spec | Live running version / status |
 | :--- | :--- | :--- | :--- | :--- |
-| k3s HA (3 nodes: `zack-node-01..03`) | Out-of-band | `kube-system` | N/A | `v1.35.4+k3s1` (Ubuntu `26.04 LTS`, kernel `7.0.0`) |
+| k3s HA (3 nodes: `zack-node-01..03`) | Out-of-band | `kube-system` | N/A | `v1.35.4+k3s1` (`5dc8fe68`, Go `1.25.9`, Ubuntu `26.04 LTS`) |
 | Argo CD | Out-of-band | `argocd` | N/A | `v3.4.4` (`quay.io/argoproj/argocd:v3.4.4`) |
-| Traefik | k3s bundled Helm | `kube-system` | N/A | chart `39.0.701+up39.0.7` / image `3.6.13` |
+| Traefik | k3s bundled Helm | `kube-system` | N/A | chart `39.0.701+up39.0.7` / image `3.6.13` (upgraded with k3s) |
 | Vault HA (3 replicas, Raft + `awskms`) | Out-of-band Helm | `vault` | N/A | chart `0.32.0` / `hashicorp/vault:1.21.2` |
 | `cloudflare-kubernetes-gateway` | Out-of-band | `cloudflare-gateway` | N/A | `v0.8.2` |
 | `metallb` | Argo CD (`infrastructure-controllers`) | `metallb-system` | chart `0.15.3` | `v0.15.3` + `frr:10.4.1` |
@@ -44,225 +52,208 @@ This homelab runs on a single live 3-node k3s HA cluster with no staging environ
 | `trust-manager` | Argo CD (`infrastructure-controllers`) | `cert-manager` | chart `v0.22.1` (OCI) | `v0.22.1` |
 | `vault-secrets-operator` | Argo CD (`infrastructure-controllers`) | `vault-secrets-operator-system` | chart `1.4.0` | `1.4.0` + `kube-rbac-proxy:v0.18.1` |
 | `longhorn` | Argo CD (`infrastructure-controllers`) | `longhorn-system` | chart `1.6.1` | `v1.6.1` (all 9 volume engines on `v1.6.1`) |
-| `headlamp` | Argo CD (`infrastructure-controllers`) | `kube-system` | chart `0.43.0` | `v0.43.0` |
-| `pihole-1` & `pihole-2` | Argo CD (`home-helm-apps`) | `home` | chart `2.36.0` | `pihole/pihole:2026.05.0` |
+| `headlamp` | Argo CD (`infrastructure-controllers`) | `kube-system` | chart `0.43.0` | `v0.43.0` (`releaseName: headlamp`, `prune: true`) |
+| `pihole-1` & `pihole-2` | Argo CD (`home-helm-apps`) | `home` | chart `2.39.0` | **Already upgraded** (`573b2f5`, `ec04e9c`) |
+| `uptime-kuma` | Argo CD (`home-kustomize-apps`) | `home` | `louislam/uptime-kuma:2.5.13` | **Already upgraded** (`6b33641`) |
+| `scrypted` | Argo CD (`home-kustomize-apps`) | `home` | `koush/scrypted:v0.147.0-noble-full` | **Already upgraded** (`b567a0b`) |
 | `bookstack` | Argo CD (`home-kustomize-apps`) | `home` | `solidnerd/bookstack:26.5.1` | `26.5.1` (`sha256:79e70568...`) |
-| `uptime-kuma` | Argo CD (`home-kustomize-apps`) | `home` | `louislam/uptime-kuma:2` (floating) | `2.3.2` (`sha256:9aeb4e51...`) |
 | `homepage` | Argo CD (`home-kustomize-apps`) | `home` | `ghcr.io/gethomepage/homepage:latest` (floating) | `1.13.2` (`sha256:a0b71c8e...`) |
-| `scrypted` | Argo CD (`home-kustomize-apps`) | `home` | `koush/scrypted:latest` (floating) | older `:latest` (`sha256:f23251da...`) |
 
 ---
 
-## 2. Upgrade strategy and architecture decisions
+## 2. Multi-wave phased rollout strategy and safe parking states
 
-1. **Pin all floating container tags to explicit semver tags.** Replace `ghcr.io/gethomepage/homepage:latest`, `louislam/uptime-kuma:2`, and `koush/scrypted:latest` with registry-verified explicit tags (`v2.9.1`, `2.5.13`, `v0.147.0-noble-full`). Combined with `imagePullPolicy: IfNotPresent` on `uptime-kuma` and `scrypted`, floating tags previously froze pods on stale digests while making `git revert` ambiguous. Explicit tags guarantee deterministic rollouts and exact rollback targets.
-2. **Risk-tiered, single-package commit cadence.** Execute upgrades in four isolated phases, one package per Git commit (with regenerated `ARCHITECTURE.md` included in every commit per `FND-004`):
-   - **Phase 1 (Applications & UI):** Stateless UIs first (`homepage`, `headlamp`), then stateful Kustomize workloads (`uptime-kuma`, `bookstack`, `scrypted`), then dual Pi-hole with mandatory `pihole-2`-first hold before `pihole-1`.
-   - **Phase 2 (TLS & trust security controllers):** `cert-manager` (`v1.21.3`) and `trust-manager` (`v0.26.0`) together as a high-priority security pair removing compromised eMudhra root CAs and patching Go `1.26.10` CVEs.
-   - **Phase 3 (SSA-guarded infrastructure controllers):** `vault-secrets-operator` (`2.0.0`) and `metallb` (`0.16.2`), each preceded by its verified SSA container cleanup patch and live dry-run proof.
-   - **Phase 4 (Sequential 7-hop Longhorn storage chain):** `1.6.1 -> 1.7.3 -> 1.8.2 -> 1.9.2 -> 1.10.5 -> 1.11.3 -> 1.12.2 -> 1.13.0`, one minor hop per commit, with explicit `preUpgradeChecker.jobEnabled: false`, volume health validation, and engine version management between hops.
-   - **Phase 5 (Optional out-of-band Argo CD upgrade):** Upgrade Argo CD `v3.4.4 -> v3.5.10 -> v3.6.4` only after Phases 1 through 4 stabilize cleanly.
-3. **Adopt pure L2 mode on MetalLB `0.16.2`.** This cluster uses `L2Advertisement/production` exclusively with zero `BGPPeer` or `BGPAdvertisement` objects. Setting `frrk8s.enabled: false` and `speaker.frr.enabled: false` in `infrastructure/controllers/metallb/values.yaml` avoids deploying an unused `metallb-frr-k8s` DaemonSet, 4 FRR CRDs, and `frr-k8s-validating-webhook-configuration`, reducing resource footprint and attack surface across all 3 k3s HA nodes.
-4. **Upgrade Vault Secrets Operator directly to `2.0.0` (not `1.6.2`).** Both `1.6.0` and `2.0.0` carry the same breaking removals (`HCPAuth` and `HCPVaultSecretsApp` CRDs removed, `spec.appRole.secretIDPath` removed), and live inspection proved zero HCP CRs and 100% `method: kubernetes` auth across all 3 `VaultAuth` objects. Moving directly to `2.0.0` avoids a redundant controller restart while still requiring the `UPG-01` `kube-rbac-proxy` SSA remediation.
-5. **Never skip Longhorn minor versions and never downgrade Longhorn in place.** Longhorn enforces sequential minor-version upgrades (`1.6 -> 1.7 -> 1.8 -> 1.9 -> 1.10 -> 1.11 -> 1.12 -> 1.13`) and does not support minor-version rollbacks. Each hop must pass a full volume-health and engine-compatibility gate before advancing; disaster recovery for Longhorn relies on Phase 0 volume snapshots and `reclaimPolicy: Retain`.
+Instead of executing all 22 upgrade steps in one sitting, execute them in **independent stopping waves (Wave 0 through Wave 6B)**. Every wave ends in a verified **safe parking state** where the cluster can stay healthy for days or weeks before you start the next wave.
 
----
+### Three strict non-stop transit zones (never park here)
 
-## 3. Complete upgrade matrix and target versions
+1. **Wave 3A and Wave 3B mid-SSA patch windows:** Once you patch out legacy `kube-rbac-proxy` (VSO) or legacy FRR sidecars (MetalLB), finish syncing the target chart (`2.0.0` or `0.16.2`) and restoring automated sync in the same sitting.
+2. **Wave 4A Longhorn `1.7.3` through `1.10.5`:** Those intermediate releases are untested on Kubernetes `1.35.4`; do not pause indefinitely mid-chain. Push through to **`1.11.3`** (first safe parking state supporting Kubernetes `1.35` and `1.36`), then pause as long as you want before Wave 4B (`1.12.2` -> `1.13.0`).
+3. **Wave 6A / Wave 6B mid-k3s node skew:** Once you upgrade `zack-node-03` onto a new k3s version (`v1.35.11+k3s1` or `v1.36.7+k3s1`), finish `zack-node-02` and `zack-node-01` in the same maintenance window so the 3-node HA control plane never parks in mixed-version skew.
 
-### 3.1 Argo CD-managed packages (in scope)
+### Wave summary
 
-Every target version and container tag below was verified directly against its upstream Helm repository, Quay.io OCI registry, Docker Hub API, or GHCR manifest API on `2026-12-05`.
-
-| Step | Application | Type | Current version | Target version | Jump | Live SSA dry-run | Risk tier | Key changes / security fixes |
-| :---: | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| 1 | `homepage` | Kustomize image | `:latest` (live `1.13.2`) | `ghcr.io/gethomepage/homepage:v2.9.1` | Major (`v1` -> `v2`) | N/A (image bump) | Low (stateless) | Pin tag; v2 strict YAML parsing verified clean (`UPG-06`); `@kubernetes/client-node` `2.0.2`. |
-| 2 | `headlamp` | Helm chart | `0.43.0` | `0.46.0` | 3 minors | Re-verify post-Phase-6 (pre-rename PASS: `6` objs) | Low (stateless) | DRA alpha, Gateway API L4 views, port-forward reconnect fixes (`releaseName: headlamp`, `prune: true`). |
-| 3 | `uptime-kuma` | Kustomize image | `:2` (live `2.3.2`) | `louislam/uptime-kuma:2.5.13` | 2 minors | N/A (image bump) | Low-Med (SQLite PVC) | Pin tag; SNMPv3 & security dependency fixes; avoids `3.0.0-beta.4`. |
-| 4 | `bookstack` | Kustomize image | `26.5.1` | `solidnerd/bookstack:26.9.3` | 1 feature + patches | N/A (image bump) | Medium (MariaDB) | OIDC social-login & API security fixes; `APP_KEY` verified set (`UPG-07`). |
-| 5 | `scrypted` | Kustomize image | `:latest` (stale digest) | `koush/scrypted:v0.147.0-noble-full` | Pin stable | N/A (image bump) | Medium (`hostNetwork`) | Pin verified tag (`UPG-08`); Node `22.21.0`, `engine.io` routing security fix. |
-| 6 | `pihole-2` | Helm chart | `2.36.0` (`2026.05.0`) | `2.39.0` (`2026.11.0`) | 3 chart minors | Re-verify post-Phase-6 (pre-rename PASS: `9` objs) | Medium (secondary DNS) | Secondary DNS `.54` first; verify `extraObjects` PVC `tpl`; hold 15 to 30m before `pihole-1`. |
-| 7 | `pihole-1` | Helm chart | `2.36.0` (`2026.05.0`) | `2.39.0` (`2026.11.0`) | 3 chart minors | Re-verify post-Phase-6 (pre-rename PASS: `9` objs) | High (primary DNS) | Primary DNS `.53`, upgraded only after `pihole-2` holds cleanly; verify `extraObjects` PVC `tpl`. |
-| 8 | `cert-manager` | OCI Helm chart | `v1.20.2` | `v1.21.3` | 1 minor | PASS (`50` objs, `0` breaks) | Medium (TLS) | **Security:** removes compromised eMudhra root CA, Go `1.26.10` CVEs (`UPG-09`). |
-| 9 | `trust-manager` | OCI Helm chart | `v0.22.1` | `v0.26.0` | 4 minors | PASS (`15` objs, `0` breaks) | Low-Med (CA bundles) | **Security:** removes compromised eMudhra roots from default CA bundle (`UPG-09`). |
-| 10 | `vault-secrets-operator` | Helm chart | `1.4.0` | `2.0.0` | Major (`v1` -> `v2`) | PASS after `UPG-01` fix (`45` objs) | High (SSA patch) | Removes `kube-rbac-proxy` sidecar & EOL HCP CRDs (`UPG-01`); instant updates. |
-| 11 | `metallb` | Helm chart | `0.15.3` | `0.16.2` | 1 minor | PASS after `UPG-02` fix | High (SSA patch + VIPs) | Switches to pure L2 (`frrk8s.enabled: false`, `speaker.frr.enabled: false`) (`UPG-02`). |
-| 12 | `longhorn` (Hop 1) | Helm chart | `1.6.1` | `1.7.3` | Minor hop 1/7 | PASS (`41` objs) | Critical (storage) | Add `preUpgradeChecker.jobEnabled: false`; removes legacy manager Services (`UPG-03`). |
-| 13 | `longhorn` (Hop 2) | Helm chart | `1.7.3` | `1.8.2` | Minor hop 2/7 | Offline render pre-Hop-1; live SSA dry-run pre-hop | Critical (storage) | Sequential hop; verify 9/9 volumes healthy & serialized engine upgrade policy. |
-| 14 | `longhorn` (Hop 3) | Helm chart | `1.8.2` | `1.9.2` | Minor hop 3/7 | Offline render pre-Hop-1; live SSA dry-run pre-hop | Critical (storage) | Sequential hop; verify 9/9 volumes healthy & engine version compatibility. |
-| 15 | `longhorn` (Hop 4) | Helm chart | `1.9.2` | `1.10.5` | Minor hop 4/7 | Offline render pre-Hop-1; live SSA dry-run pre-hop | Critical (storage) | Sequential hop; verify 9/9 volumes healthy & k3s CSI health. |
-| 16 | `longhorn` (Hop 5) | Helm chart | `1.10.5` | `1.11.3` | Minor hop 5/7 | Offline render pre-Hop-1; live SSA dry-run pre-hop | Critical (storage) | Sequential hop (V1 data engine only; `v2-data-engine` stays `false`). |
-| 17 | `longhorn` (Hop 6) | Helm chart | `1.11.3` | `1.12.2` | Minor hop 6/7 | Offline render pre-Hop-1; live SSA dry-run pre-hop | Critical (storage) | Sequential hop; verify `v1beta2` CRDs & conversion webhook cleanup. |
-| 18 | `longhorn` (Hop 7) | Helm chart | `1.12.2` | `1.13.0` | Minor hop 7/7 | PASS (`63` objs); pre-verify `NetworkPolicy` | Critical (storage) | Final target unlocking full k3s `1.35` support; commit `networkPolicies` values with hop (`UPG-04`). |
-
-### 3.2 Out-of-band platform components (awareness only)
-
-| Component | Current version | Latest upstream | Status in this spec |
+| Wave | What it upgrades | Safe parking state after wave? | Blast radius |
 | :--- | :--- | :--- | :--- |
-| Argo CD (`argocd`) | `v3.4.4` | `v3.6.4` (`v3.5.10`, `v3.4.16`) | Optional Phase 5 isolated control-plane upgrade (`v3.4.4 -> v3.5.10 -> v3.6.4`). |
-| k3s HA | `v1.35.4+k3s1` | Current `1.35` line | Out of scope. |
-| Traefik (k3s bundled) | `39.0.701+up39.0.7` (`3.6.13`) | Bundled with k3s | Out of scope. |
-| Vault (`vault`) | chart `0.32.0` / `1.21.2` | Out-of-band Helm | Out of scope (`FND-012` inline AWS KMS keys stay out of Git). |
+| **Wave 0** | Pre-flight audits, backups, and `infrastructure-controllers.yaml` refactor | **Yes** (indefinitely) | None |
+| **Wave 1** | Remaining apps: `homepage` (`v2.9.1`), `headlamp` (`0.46.0`), `bookstack` (`26.9.3`) | **Yes**, after every single app | Low–Medium |
+| **Wave 2** | TLS & trust controllers: `cert-manager` (`v1.21.3`), `trust-manager` (`v0.26.0`) | **Yes** (days/weeks) | Low–Medium |
+| **Wave 3A** | Secrets sync controller: `vault-secrets-operator` (`1.4.0 -> 2.0.0`) | **Yes**, after `2.0.0` syncs and auto-sync restores | High (secrets) |
+| **Wave 3B** | Bare-metal LB: `metallb` (`0.15.3 -> 0.16.2`, pure L2 mode) | **Yes**, after `0.16.2` syncs and VIPs pass | High (all VIPs) |
+| **Wave 4A** | Longhorn transit to K8s `1.35` support: `1.6.1 -> 1.7.3 -> 1.8.2 -> 1.9.2 -> 1.10.5 -> 1.11.3` | **Strict non-stop on `1.7.3–1.10.5`**; **Yes at `1.11.3`** | Critical (storage) |
+| **Wave 4B** | Longhorn convergence: `1.11.3 -> 1.12.2` *(optional park)* `-> 1.13.0` | **Yes at `1.12.2`** (avoids `1.13.0` NetworkPolicies) **and at `1.13.0`** | Critical (storage) |
+| **Wave 5A** | Argo CD Helm 4 transition: `v3.4.4 -> v3.5.10` (already supports K8s `1.36`) | **Yes** (absorbs Helm 4 diffs before `v3.6.4`) | Medium–High (GitOps) |
+| **Wave 5B** | Argo CD latest: `v3.5.10 -> v3.6.4` (adds K8s `1.37` headroom) | **Yes** (indefinitely) | Medium (GitOps) |
+| **Wave 6A** | k3s patch + Traefik `v40.x` de-risk: `v1.35.4+k3s1 -> v1.35.11+k3s1` (`node-03 -> 02 -> 01`) | **Yes** (long-term patched K8s `1.35` without irreversible `1.36` etcd writes) | High (drains + Traefik `v40`) |
+| **Wave 6B** | k3s minor upgrade: `v1.35.11+k3s1 -> v1.36.7+k3s1` (`node-03 -> 02 -> 01`) | **Non-stop across 3 nodes**; **Yes** after `node-01` + 24–72h soak | Critical (`etcd` minor) |
 
 ---
 
-## 4. Pre-upgrade compatibility audit and risks (`UPG-01` through `UPG-10`)
+## 3. Upgrade flow diagram (step-by-step)
 
-Every item below was discovered by rendering target charts against the live repository `values.yaml` files and running read-only checks against the live `v1.35.4+k3s1` cluster.
-
-| ID | Severity | Affected package | Verified issue and evidence | Required remediation before or during upgrade |
-| :--- | :--- | :--- | :--- | :--- |
-| `UPG-01` | `Critical` | `vault-secrets-operator` (`1.4.0` -> `2.0.0`) | VSO `2.0.0` removes the `kube-rbac-proxy` sidecar and moves the `https` metrics port directly onto `manager`. Live `--show-managed-fields` proved `Deployment/vault-secrets-operator-controller-manager` containers are owned by `('helm', 'Apply')`. Live `--server-side --force-conflicts --dry-run=server` kept both containers (`['kube-rbac-proxy', 'manager']`) and emitted `Warning: spec.template.spec.containers[1].ports[0]: duplicate port definition / duplicate port name "https"`, which would CrashLoopBackOff on sync. Separately, VSO `2.0.0` removes `HCPAuth` and `HCPVaultSecretsApp` CRDs (live cluster confirmed `No resources found`) and `spec.appRole.secretIDPath` (all 3 `VaultAuth`s use `method: kubernetes`). | Pause `selfHeal` / automated sync on `vault-secrets-operator` using the Phase 0 `infrastructure-controllers.yaml` mechanism (`UPG-05`), run a surgical JSON patch removing `kube-rbac-proxy` from `Deployment/vault-secrets-operator-controller-manager` (validated first with `--dry-run=server`), re-run live SSA dry-run asserting `containers == ['manager']` with zero duplicate port warnings, push and sync `2.0.0`, verify VSO `2.0.0` `VaultStaticSecret` `-o wide` columns still match `scripts/track-migration-step.sh` (`$4` `HEALTHY`, `$5` `READY`), and restore automated sync. Optionally prune the 2 unused HCP CRDs and 4 HCP ClusterRoles afterward (safe because zero HCP CRs exist). |
-| `UPG-02` | `Critical` | `metallb` (`0.15.3` -> `0.16.2`) | MetalLB `0.16.2` moves FRR out of `DaemonSet/metallb-speaker` into a new `frrk8s` subchart (`+17` objects including `DaemonSet/metallb-frr-k8s` and `ValidatingWebhookConfiguration/frr-k8s-validating-webhook-configuration`). Live `--show-managed-fields` proved `DaemonSet/metallb-speaker` containers (`['speaker', 'frr', 'reloader', 'frr-metrics']`) are owned by `('argocd-application-controller', 'Update')`. Live SSA dry-run retained all 4 containers (`['speaker', 'frr', 'reloader', 'frr-metrics']`), creating zombie FRR sidecars and risking broken `ConfigMap/metallb-frr-startup` mounts. Furthermore, under `0.15.3`, the `speaker` container itself mounts FRR volumes (such as `reloader`) and carries `METALLB_BGP_TYPE=frr` / `FRR_*` env vars. | Because the homelab uses L2 mode exclusively (`L2Advertisement/production`, zero BGP objects), set `frrk8s.enabled: false` and `speaker.frr.enabled: false` in `infrastructure/controllers/metallb/values.yaml`. Pause `selfHeal` / automated sync on `metallb` using the Phase 0 `infrastructure-controllers.yaml` mechanism (`UPG-05`). Inspect live `DaemonSet/metallb-speaker`, build one atomic JSON patch removing the 3 legacy FRR containers, FRR `initContainers`, FRR `volumes`, and `speaker`'s own FRR `volumeMounts` and `METALLB_BGP_TYPE` / `FRR_*` env vars, validate the patch with `--dry-run=server`, apply it live, verify via live SSA dry-run of MetalLB `0.16.2` that `containers == ['speaker']`, push and sync `0.16.2`, and restore automated sync. |
-| `UPG-03` | `Critical` | `longhorn` (`1.6.1` -> `1.13.0`) | Longhorn forbids skipping minor versions (`1.6.1 -> 1.7.3 -> 1.8.2 -> 1.9.2 -> 1.10.5 -> 1.11.3 -> 1.12.2 -> 1.13.0`). Chart `values.yaml` line 179 explicitly requires `preUpgradeChecker.jobEnabled: false` under Argo CD (while keeping `upgradeVersionCheck: true`). Live `volumes.longhorn.io` shows all 9 volumes on `longhornio/longhorn-engine:v1.6.1` with `concurrent-automatic-engine-upgrade-per-node-limit: 0`; older engine images lose compatibility across multiple minor jumps. Setting `concurrent-automatic-engine-upgrade-per-node-limit: 1` is unsafe on this 3-node cluster because Vault HA spreads `vault-0`, `vault-1`, and `vault-2` one per node, so a per-node limit of `1` can upgrade all 3 Vault Raft volumes simultaneously. | Set `preUpgradeChecker.jobEnabled: false` (and `upgradeVersionCheck: true`) in `infrastructure/controllers/longhorn/values.yaml` starting at Hop 1 (`1.7.3`). Offline-render all 7 hops and diff container lists and CRDs before starting Hop 1. Execute all 7 hops sequentially, keeping `concurrent-automatic-engine-upgrade-per-node-limit: 0` throughout and performing explicit, serialized single-volume engine upgrades (especially one Vault volume at a time with `vault operator raft list-peers` and `3/3` unsealed checks between volumes). |
-| `UPG-04` | `High` | `longhorn` (`1.13.0`) + cluster hygiene | Live `longhorn-system` has a stale failed `job.batch/longhorn-uninstall` (`pod/longhorn-uninstall-7ncvn`, `k49vz`) from Phase 2 handoff. Additionally, Longhorn `1.13.0` adds 6 internal `NetworkPolicy` objects (`networkPolicies.restrictInternalTraffic: true` default) and removes `Service/longhorn-conversion-webhook`, `Service/longhorn-engine-manager`, and `Service/longhorn-replica-manager`. | Delete the stale failed `job.batch/longhorn-uninstall` in Phase 0. Render `1.13.0`'s `NetworkPolicy` manifests pre-flight before Hop 1 so the exact required `networkPolicies` values (such as `networkPolicies.type: "k3s"` and Traefik access from `kube-system` to `longhorn-frontend`) are committed *with* Hop 7 rather than fixed reactively after traffic breaks. Verify `https://longhorn.teegeedoubleyou.work` and cross-node pod volume mounts immediately after Hop 7 syncs. |
-| `UPG-05` | `High` | Automated sync and `selfHeal: true` race on pre-sync patches | After commit `7c7a224`, all 4 `ApplicationSet`s run with `automated` sync, `selfHeal: true`, and `CreateNamespace=true` (`prune: true` on configs, apps, and `headlamp`; `prune: false` on the other 5 controllers). Running a manual pre-sync `kubectl patch` gets reverted within seconds by `selfHeal: true`, while disabling auto-sync on a single `Application` gets overwritten back to `automated` by the `ApplicationSet` controller. | Land the `bootstrap/applicationsets/infrastructure-controllers.yaml` `templatePatch` update (supporting `"automated": false` and `"selfHeal": false` per controller in `config.json`) in Phase 0. Set `"automated": false` in a prep commit for `vault-secrets-operator` (Step 10) and `metallb` (Step 11) before running their pre-sync JSON patches and live SSA dry-runs, then remove `"automated": false` once each controller is `Synced / Healthy`. For Longhorn hops, confirm the previous hop is `Synced / Healthy` and all 9 volumes are `healthy` before pushing the next hop's commit. |
-| `UPG-06` | `Medium` | `homepage` (`1.13.2` -> `v2.9.1`) | Major version jump from `v1.13.2` to `v2.9.1` introduces strict YAML parsing for `{{HOMEPAGE_VAR_*}}` and updates `@kubernetes/client-node` to `2.0.2`. Live inspection verified `HOMEPAGE_ALLOWED_HOSTS` is already configured in `apps/homepage/deployment.yaml` and `apps/homepage/configmap.yaml` contains zero `{{HOMEPAGE_VAR_*}}` references. | Pin `ghcr.io/gethomepage/homepage:v2.9.1`, check pod logs for zero `YAMLException` or RBAC errors, and verify Kubernetes cluster/node widgets render on `https://homepage.teegeedoubleyou.work`. |
-| `UPG-07` | `Medium` | `bookstack` (`26.5.1` -> `26.9.3`) | BookStack `v26.09` enforces explicit `APP_KEY` (removes fallback default) and runs forward-only Laravel database migrations against external MariaDB (`192.168.1.6:3306`). Live audit confirmed `APP_KEY` is wired to `Secret/bookstack-secret` key `app_key` and `app_key` is present. | Take a `mysqldump` backup of the `bookstack` database on `192.168.1.6` plus Longhorn snapshots of both BookStack PVCs in Phase 0 before upgrading. After rollout, verify OIDC SSO login, shelves, and uploaded image rendering. |
-| `UPG-08` | `Medium` | `uptime-kuma` & `scrypted` | `apps/uptime-kuma/deployment.yaml` (`:2`, live `2.3.2`) and `apps/scrypted/deployment.yaml` (`:latest`, stale digest) use floating tags with `imagePullPolicy: IfNotPresent`. Tag verification proved `koush/scrypted:v0.147.0` returns HTTP `404`; the real Docker Hub stable tag matching `:latest` is `koush/scrypted:v0.147.0-noble-full`. Both apps also carry `app.kubernetes.io/version` labels on `deployment.yaml`, `service.yaml`, and `pvc.yaml`. | Pin `louislam/uptime-kuma:2.5.13` (avoiding `3.0.0-beta.4`) and `koush/scrypted:v0.147.0-noble-full`, update non-selector `app.kubernetes.io/version` metadata labels across `deployment.yaml`, `service.yaml`, and `pvc.yaml`, and verify SQLite monitors (`uptime-kuma`) and `zack-node-01` hostNetwork camera streams (`scrypted`). |
-| `UPG-09` | `Medium` | `cert-manager` (`v1.21.3`) & `trust-manager` (`v0.26.0`) | Both releases remove compromised eMudhra root CAs (`emSign ECC Root CA - G3` and `AAA Certificate Services`) and patch Go `1.26.10` CVEs. `cert-manager v1.21.3` removes `Role/cert-manager-tokenrequest` and `RoleBinding/cert-manager-tokenrequest`; because `infrastructure-controllers` keeps `prune: false`, those 2 obsolete RBAC objects remain as `OutOfSync (Requires Pruning)` unless manually deleted once. | Upgrade `cert-manager` to `v1.21.3` first, then `trust-manager` to `v0.26.0`. Verify all Certificates remain `READY=True` and `ClusterIssuer/letsencrypt-cluster-issuer` stays `Ready=True`, then manually delete the 2 obsolete `cert-manager-tokenrequest` RBAC objects if Argo CD reports them requiring pruning. |
-| `UPG-10` | `Low` | Legacy Helm Secrets in controller namespaces | `helm list -A` still shows initial revision `1` Helm release Secrets for `cert-manager`, `trust-manager`, and `vault-secrets-operator` from pre-Argo-CD installs. | Harmless during Argo CD upgrades (Argo CD does not read Helm release Secrets). Optionally archive and delete those 3 stale `sh.helm.release.v1.*` Secrets after Phase 4 completes so `helm list -A` reflects only truly Helm-managed releases (`traefik`, `vault`). |
-
----
-
-## 5. Upgrade dependency topology and rollout sequence
+Also available as a standalone document in [upgrade-flow.md](./upgrade-flow.md). Each node explains what the step upgrades, from which version to which version, and whether you can pause safely after it.
 
 ```mermaid
 flowchart TD
-    P0["Phase 0: Backups & Hygiene\n- 6 Longhorn snapshots + Vault Raft check\n- BookStack MariaDB dump on 192.168.1.6\n- Delete failed job/longhorn-uninstall\n- Tag pre-package-upgrade"]
+    W0["Wave 0: Pre-Flight Audit and Backups\n- Land infrastructure-controllers.yaml refactor\n- Verify argocd appset generate, open-iscsi != 2.1.12, Longhorn replicas >= 2\n- Audit k3s.service, k3s.service.env, config.yaml, HelmChartConfig/traefik\n- Snapshot etcd, Vault Raft, MariaDB, 6 Longhorn PVCs + off-cluster configs\n- Offline-render all 7 Longhorn hops\n[SAFE PARK]"]
 
-    P1A["Phase 1A: Stateless UIs\nStep 1: homepage v2.9.1\nStep 2: headlamp 0.46.0"]
-    P1B["Phase 1B: Stateful Kustomize Apps\nStep 3: uptime-kuma 2.5.13\nStep 4: bookstack 26.9.3\nStep 5: scrypted v0.147.0-noble-full"]
-    P1C["Phase 1C: Dual Pi-hole Pair\nStep 6: pihole-2 2.39.0 (.54)\n-> 15-30m Hold Gate ->\nStep 7: pihole-1 2.39.0 (.53)"]
+    subgraph WAVE1["Wave 1: Remaining Applications (Safe Park After Each Step)"]
+        S1["Step 1: Upgrade homepage dashboard\n:latest (1.13.2) -> v2.9.1 (pin last floating tag)"]
+        S2["Step 2: Upgrade headlamp Kubernetes UI\nchart 0.43.0 -> 0.46.0 (releaseName: headlamp, prune: true)"]
+        S3["Step 3: Upgrade bookstack wiki + Laravel DB migrations\n26.5.1 -> 26.9.3 (Recreate, MariaDB backup required)"]
+        S1 --> S2 --> S3
+    end
 
-    P2["Phase 2: TLS & Trust Security\nStep 8: cert-manager v1.21.3\nStep 9: trust-manager v0.26.0"]
+    subgraph WAVE2["Wave 2: TLS and Trust Security (Safe Park)"]
+        S4["Step 4: Upgrade cert-manager TLS controller\nv1.20.2 -> v1.21.3 (drops compromised eMudhra CA + Go CVEs)"]
+        S5["Step 5: Upgrade trust-manager CA bundle controller\nv0.22.1 -> v0.26.0 (eMudhra removal + webhook TLS Secret check)"]
+        S4 --> S5
+    end
 
-    P3["Phase 3: SSA-Guarded Controllers\nStep 10: VSO 2.0.0 (UPG-01 patch)\nStep 11: MetalLB 0.16.2 L2-only (UPG-02 patch)"]
+    subgraph WAVE3A["Wave 3A: Vault Secrets Operator (Non-Stop Inside Patch Window)"]
+        S6["Step 6: Upgrade vault-secrets-operator\n1.4.0 -> 2.0.0\nPause via automated:false -> patch out kube-rbac-proxy -> sync 2.0.0 -> prune HCP CRDs -> restore auto-sync\n[SAFE PARK AFTER SYNC]"]
+    end
 
-    P4["Phase 4: Longhorn 7-Hop Chain (UPG-03)\nSteps 12-18:\n1.6.1 -> 1.7.3 -> 1.8.2 -> 1.9.2\n-> 1.10.5 -> 1.11.3 -> 1.12.2 -> 1.13.0"]
+    subgraph WAVE3B["Wave 3B: MetalLB Pure L2 Cutover (Non-Stop Inside Patch Window)"]
+        S7["Step 7: Upgrade metallb LoadBalancer\n0.15.3 -> 0.16.2 (pure L2: frrk8s=false, speaker.frr=false)\nPause via automated:false -> atomic patch speaker+FRR -> sync 0.16.2 -> verify VIPs .20/.53/.54 -> restore auto-sync\n[SAFE PARK AFTER SYNC]"]
+    end
 
-    P5["Phase 5 (Optional, Out-of-Band)\nArgo CD v3.4.4 -> v3.5.10 -> v3.6.4\n+ 24-72h Final Soak"]
+    subgraph WAVE4A["Wave 4A: Longhorn Transit to K8s 1.35 Support (STRICT NON-STOP ON 1.7-1.10)"]
+        S8["Step 8: Upgrade Longhorn Hop 1\n1.6.1 -> 1.7.3 (set preUpgradeChecker.jobEnabled=false)"]
+        S9["Step 9: Upgrade Longhorn Hop 2\n1.7.3 -> 1.8.2 + serialized V1 engine upgrade (1 Vault vol at a time)"]
+        S10["Step 10: Upgrade Longhorn Hop 3\n1.8.2 -> 1.9.2 (check EngineImage cliAPIMinVersion)"]
+        S11["Step 11: Upgrade Longhorn Hop 4\n1.9.2 -> 1.10.5 + serialized V1 engine upgrade"]
+        S12["Step 12: Upgrade Longhorn Hop 5\n1.10.5 -> 1.11.3 (FIRST K8s 1.35/1.36-supported version)\n[SAFE PARK AT 1.11.3]"]
+        S8 --> S9 --> S10 --> S11 --> S12
+    end
 
-    P0 --> P1A --> P1B --> P1C --> P2 --> P3 --> P4 --> P5
+    subgraph WAVE4B["Wave 4B: Longhorn Final Convergence"]
+        S13["Step 13: Upgrade Longhorn Hop 6\n1.11.3 -> 1.12.2 + serialized V1 engine upgrade (supports K8s 1.34-1.37)\n[OPTIONAL SAFE PARK AT 1.12.2]"]
+        S14["Step 14: Upgrade Longhorn Hop 7\n1.12.2 -> 1.13.0 + commit NetworkPolicy values + final V1 engine upgrade\n[SAFE PARK AT 1.13.0]"]
+        S13 --> S14
+    end
+
+    subgraph WAVE5["Wave 5: Argo CD Control Plane (Prerequisite for K8s 1.36)"]
+        S15["Step 15 (Wave 5A): Upgrade Argo CD Hop 1\nv3.4.4 -> v3.5.10 (SSA apply, restore argocd-cm + server.insecure, absorb Helm 4 diffs)\n[SAFE PARK - SUPPORTS K8s 1.36]"]
+        S16["Step 16 (Wave 5B): Upgrade Argo CD Hop 2\nv3.5.10 -> v3.6.4 (K8s 1.34-1.37 support)\n[SAFE PARK]"]
+        S15 --> S16
+    end
+
+    subgraph WAVE6A["Wave 6A: k3s Patch + Traefik v40 De-Risk (Recommended, Non-Stop Across 3 Nodes)"]
+        S17["Step 17: Upgrade k3s on zack-node-03\nv1.35.4+k3s1 -> v1.35.11+k3s1 (bundles Traefik chart v40.x; tests config.yaml + drains)"]
+        S18["Step 18: Upgrade k3s on zack-node-02\nv1.35.4+k3s1 -> v1.35.11+k3s1 (check Pi-hole split + 9/9 Longhorn healthy)"]
+        S19["Step 19: Upgrade k3s on zack-node-01 LAST\nv1.35.4+k3s1 -> v1.35.11+k3s1 (brief scrypted downtime; verify Traefik v40 + 16 endpoints)\n[SAFE LONG-TERM PARK ON K8s 1.35]"]
+        S17 --> S18 --> S19
+    end
+
+    subgraph WAVE6B["Wave 6B: k3s Minor Upgrade to K8s 1.36 (Non-Stop Across 3 Nodes)"]
+        S20["Step 20: Upgrade k3s on zack-node-03\nv1.35.11+k3s1 -> v1.36.7+k3s1 (etcd 3.6.14, containerd 2.3.7, Traefik 3.7.19)"]
+        S21["Step 21: Upgrade k3s on zack-node-02\nv1.35.11+k3s1 -> v1.36.7+k3s1 (verify etcd 3/3, Vault 3/3, Longhorn 9/9)"]
+        S22["Step 22: Upgrade k3s on zack-node-01 LAST\nv1.35.11+k3s1 -> v1.36.7+k3s1 (brief scrypted downtime; post-upgrade etcd snapshot + 24-72h soak)\n[FINAL STATE]"]
+        S20 --> S21 --> S22
+    end
+
+    W0 --> S1
+    S3 --> S4
+    S5 --> S6
+    S6 --> S7
+    S7 --> S8
+    S12 --> S13
+    S14 --> S15
+    S16 --> S17
+    S19 --> S20
 ```
 
 ---
 
-## 6. Layer-by-layer upgrade specifications
+## 4. Complete upgrade matrix and target versions
 
-### 6.1 Phase 1: Application workloads (Steps 1 through 7)
+### 4.1 Remaining in-scope upgrades (Steps 1 through 22)
 
-1. **Step 1 (`homepage` `v2.9.1`):** Update `apps/homepage/deployment.yaml` image from `ghcr.io/gethomepage/homepage:latest` to `ghcr.io/gethomepage/homepage:v2.9.1`. Verify `RollingUpdate` succeeds with zero `YAMLException` in logs, `https://homepage.teegeedoubleyou.work` returns `HTTP 200` (`SSL_VERIFY=0`), and Kubernetes widgets load.
-2. **Step 2 (`headlamp` `0.46.0`):** Re-run `helm template` and live SSA dry-run against post-Phase-6 `releaseName: headlamp` and `infrastructure/controllers/headlamp/values.yaml` (note `headlamp` opts into `prune: true`). Update `infrastructure/controllers/headlamp/config.json` `targetRevision` from `0.43.0` to `0.46.0`. Verify `Deployment/headlamp` rolls cleanly in `kube-system` and `https://headlamp.teegeedoubleyou.work` returns `HTTP 200` (`SSL_VERIFY=0`).
-3. **Step 3 (`uptime-kuma` `2.5.13`):** Update `apps/uptime-kuma/deployment.yaml` image from `louislam/uptime-kuma:2` to `louislam/uptime-kuma:2.5.13` and update non-selector `metadata.labels["app.kubernetes.io/version"]` to `"2.5.13"` across `apps/uptime-kuma/deployment.yaml`, `service.yaml`, and `pvc.yaml`. Because strategy is `Recreate` with a Longhorn RWO PVC, allow `--timeout=180s`. Verify PV `pvc-c4576b44-...` stays bound, `https://uptime-kuma.teegeedoubleyou.work` returns `302`/`200`, and existing monitors load.
-4. **Step 4 (`bookstack` `26.9.3`):** Confirm Phase 0 MariaDB dump exists on `192.168.1.6`. Update `apps/bookstack/deployment.yaml` image from `solidnerd/bookstack:26.5.1` to `solidnerd/bookstack:26.9.3`. Because `bookstack-web` uses `strategy: Recreate` with two Longhorn RWO PVCs (`bookstack-uploads-pvc`, `bookstack-storage-uploads-pvc`) and runs Laravel DB migrations on boot, expect brief downtime and allow `--timeout=180s`. Verify Laravel migrations complete cleanly in pod logs (`kubectl logs -n home deploy/bookstack-web`), both PVs remain bound, and OIDC SSO login plus shelves work at `https://bookstack.teegeedoubleyou.work`.
-5. **Step 5 (`scrypted` `v0.147.0-noble-full`):** Update `apps/scrypted/deployment.yaml` image from `koush/scrypted:latest` to `koush/scrypted:v0.147.0-noble-full` and update non-selector `metadata.labels["app.kubernetes.io/version"]` across `apps/scrypted/deployment.yaml`, `service.yaml`, and `pvc.yaml`. Verify pod schedules on `zack-node-01` (`hostNetwork: true`), PV `pvc-e387df4a-...` remains bound, `https://scrypted.teegeedoubleyou.work` returns `302`/`200`, and camera feeds stay live.
-6. **Step 6 (`pihole-2` `2.39.0`, `192.168.1.54`, secondary DNS):** Re-run `helm template` and live SSA dry-run against post-Phase-6 `releaseName: pihole-2` and `apps/pihole/pihole-2/values.yaml` (confirming `extraObjects` PVC `tpl` rendering for `home-pihole-2` succeeds cleanly on `2.39.0`). Update ONLY `apps/pihole/pihole-2/config.json` `targetRevision` from `2.36.0` to `2.39.0` while `pihole-1` stays on `2.36.0`. Wait `--timeout=300s` for `Recreate` rollout + 60s readiness probe. Verify UDP/TCP internal DNS (`192.168.1.20`), external DNS (`cloudflare.com`), `/admin/login` (`HTTP 200`, `SSL_VERIFY=0`), original PV `pvc-7a939ad8-...`, and FTL logs. **Hold 15 to 30 minutes** (`20-hold` pattern) before Step 7.
-7. **Step 7 (`pihole-1` `2.39.0`, `192.168.1.53`, primary DNS):** Only after `pihole-2` passes its hold gate and `pihole-1` passes post-Phase-6 `2.39.0` dry-run verification (confirming `extraObjects` PVC `tpl` rendering for `home-pihole-1`), update `apps/pihole/pihole-1/config.json` `targetRevision` to `2.39.0`, wait `--timeout=300s`, and repeat identical DNS, UI, PV, and hold checks against `192.168.1.53`.
+Every target version and container tag below was verified against its upstream Helm repository, Quay.io OCI registry, Docker Hub API, GHCR manifest API, or k3s GitHub releases (`v1.36.7+k3s1` released `2026-12-02`).
 
-### 6.2 Phase 2: TLS and trust security controllers (Steps 8 and 9)
+| Step | Wave | Component | Type | Current version | Target version | Pre-flight / SSA gate | Risk tier | Key changes / security fixes |
+| :---: | :---: | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| 1 | 1 | `homepage` | Kustomize image | `:latest` (`1.13.2`) | `ghcr.io/gethomepage/homepage:v2.9.1` | Kustomize build | Low | Pin last floating tag; v2 strict YAML verified clean (`UPG-06`). |
+| 2 | 1 | `headlamp` | Helm chart | `0.43.0` | `0.46.0` | Re-verify post-Phase-6 SSA dry-run | Low | DRA alpha, Gateway API L4 views, PKCE OIDC (`releaseName: headlamp`, `prune: true`). |
+| 3 | 1 | `bookstack` | Kustomize image | `26.5.1` | `solidnerd/bookstack:26.9.3` | MariaDB dump verified | Medium | OIDC social-login & API security fixes; `APP_KEY` set (`UPG-07`). |
+| 4 | 2 | `cert-manager` | OCI Helm chart | `v1.20.2` | `v1.21.3` | PASS (`50` objs) | Medium | Removes compromised eMudhra root CA, Go `1.26.10` CVEs (`UPG-09`). |
+| 5 | 2 | `trust-manager` | OCI Helm chart | `v0.22.1` | `v0.26.0` | PASS (`15` objs) | Low-Med | Removes eMudhra roots; verify webhook TLS `Secret` CA injection (`UPG-09`). |
+| 6 | 3A | `vault-secrets-operator` | Helm chart | `1.4.0` | `2.0.0` | PASS after `UPG-01` patch | High | Direct jump verified safe; removes `kube-rbac-proxy` & EOL HCP CRDs (`UPG-01`). |
+| 7 | 3B | `metallb` | Helm chart | `0.15.3` | `0.16.2` | PASS after `UPG-02` patch | High | Pure L2 (`frrk8s.enabled: false`, `speaker.frr.enabled: false`) (`UPG-02`). |
+| 8 | 4A | `longhorn` (Hop 1) | Helm chart | `1.6.1` | `1.7.3` | PASS (`41` objs) | Critical | Set `preUpgradeChecker.jobEnabled: false`; check `EngineImage` (`UPG-03`). |
+| 9 | 4A | `longhorn` (Hop 2) | Helm chart | `1.7.3` | `1.8.2` | Offline pre-render + live SSA dry-run | Critical | Transit hop; serialized V1 engine upgrade (1 Vault vol at a time). |
+| 10 | 4A | `longhorn` (Hop 3) | Helm chart | `1.8.2` | `1.9.2` | Offline pre-render + live SSA dry-run | Critical | Transit hop; verify `EngineImage.cliAPIMinVersion`. |
+| 11 | 4A | `longhorn` (Hop 4) | Helm chart | `1.9.2` | `1.10.5` | Offline pre-render + live SSA dry-run | Critical | Transit hop; serialized V1 engine upgrade. |
+| 12 | 4A | `longhorn` (Hop 5) | Helm chart | `1.10.5` | `1.11.3` | Offline pre-render + live SSA dry-run | Critical | **First safe parking state** supporting Kubernetes `1.35` and `1.36`. |
+| 13 | 4B | `longhorn` (Hop 6) | Helm chart | `1.11.3` | `1.12.2` | Offline pre-render + live SSA dry-run | Critical | **Optional safe parking state** (supports K8s `1.34–1.37`, no `1.13.0` NetworkPolicies); serialized V1 engine upgrade. |
+| 14 | 4B | `longhorn` (Hop 7) | Helm chart | `1.12.2` | `1.13.0` | PASS (`63` objs) + `NetworkPolicy` audit | Critical | Final Longhorn target; commit `networkPolicies` config with hop + final V1 engine upgrade (`UPG-04`). |
+| 15 | 5A | `argocd` (Hop 1) | Out-of-band | `v3.4.4` | `v3.5.10` | `--server-side --force-conflicts` + ConfigMap restore | High | Helm 3 -> Helm 4 transition (`UPG-13`); already supports K8s `1.36`. |
+| 16 | 5B | `argocd` (Hop 2) | Out-of-band | `v3.5.10` | `v3.6.4` | Verify `argocd-cm` + `argocd-cmd-params-cm` | High | Supports Kubernetes `1.34–1.37` (`UPG-12`). |
+| 17–19 | 6A | `k3s` (`node-03 -> 02 -> 01`) | Out-of-band server | `v1.35.4+k3s1` | `v1.35.11+k3s1` | `config.yaml` migration + `HelmChartConfig/traefik` v40 audit | High | **De-risking wave:** validates drains and Traefik chart `v40.x` on K8s `1.35` before irreversible `1.36` etcd writes (`UPG-11`, `UPG-12`). |
+| 20–22 | 6B | `k3s` (`node-03 -> 02 -> 01`) | Out-of-band server | `v1.35.11+k3s1` | `v1.36.7+k3s1` | Fresh `etcd` snapshot + Pi-hole split + `9/9` Longhorn healthy | Critical | Final K8s `1.36.7`, `etcd 3.6.14`, `containerd 2.3.7`, `Traefik 3.7.19` (`UPG-11`, `UPG-12`). |
 
-8. **Step 8 (`cert-manager` `v1.21.3`):** Update `infrastructure/controllers/cert-manager/config.json` `targetRevision` from `v1.20.2` to `v1.21.3`. Verify all 3 pods (`cert-manager`, `cainjector`, `webhook`) roll to `v1.21.3`, all Certificates remain `READY=True`, and `ClusterIssuer/letsencrypt-cluster-issuer` stays `Ready=True`. Delete obsolete `Role/cert-manager-tokenrequest` and `RoleBinding/cert-manager-tokenrequest` if Argo CD reports them requiring pruning under `prune: false`.
-9. **Step 9 (`trust-manager` `v0.26.0`):** Update `infrastructure/controllers/trust-manager/config.json` `targetRevision` from `v0.22.1` to `v0.26.0`. Verify `Deployment/trust-manager` rolls cleanly with zero errors and `Synced / Healthy` status.
+### 4.2 Already-completed and out-of-scope components
 
-### 6.3 Phase 3: SSA-guarded core infrastructure controllers (Steps 10 and 11)
-
-10. **Step 10 (`vault-secrets-operator` `2.0.0`, `UPG-01`):**
-    - Pre-sync guard (BEFORE committing `2.0.0` to `main`): pause `selfHeal` / automated sync on `vault-secrets-operator` via the Phase 0 `infrastructure-controllers.yaml` mechanism (`UPG-05`), confirm `kubectl get hcpauth,hcpvaultsecretsapp -A` returns empty, validate the surgical JSON patch removing the legacy `helm`-owned `kube-rbac-proxy` container from `Deployment/vault-secrets-operator-controller-manager` with `--dry-run=server`, apply the patch, and re-run live SSA dry-run of VSO `2.0.0` asserting `containers == ['manager']` with zero duplicate `https` port warnings.
-    - Commit and push `infrastructure/controllers/vault-secrets-operator/config.json` (`targetRevision: "2.0.0"`), sync `2.0.0`, and restore automated sync once healthy.
-    - Verify `Deployment/vault-secrets-operator-controller-manager` runs `1/1` (`hashicorp/vault-secrets-operator:2.0.0`), zero errors in VSO logs, all 4 `VaultStaticSecret`s report `HEALTHY=True READY=True`, VSO `2.0.0` `kubectl get vaultstaticsecret -A -o wide` columns still match `scripts/track-migration-step.sh` (`$4` `HEALTHY`, `$5` `READY`), and all 4 target Secrets (`cloudflare-secret`, `headlamp-secret`, `pihole-secret`, `bookstack-secret`) remain intact.
-    - Clean up the 2 removed HCP CRDs (`hcpauths.secrets.hashicorp.com`, `hcpvaultsecretsapps.secrets.hashicorp.com`) and 4 removed HCP ClusterRoles once VSO `2.0.0` holds cleanly so `vault-secrets-operator` stays `Synced` under `prune: false`.
-
-11. **Step 11 (`metallb` `0.16.2`, `UPG-02`):**
-    - Pre-sync guard (BEFORE committing `0.16.2` to `main`): confirm zero `BGPPeer` and `BGPAdvertisement` objects exist (`kubectl get bgppeers,bgpadvertisements -n metallb-system`). Pause `selfHeal` / automated sync on `metallb` via the Phase 0 `infrastructure-controllers.yaml` mechanism (`UPG-05`). Prepare `infrastructure/controllers/metallb/values.yaml` with:
-      ```yaml
-      frrk8s:
-        enabled: false
-      speaker:
-        frr:
-          enabled: false
-      ```
-    - Inspect live `DaemonSet/metallb-speaker` and construct one atomic JSON patch removing the 3 legacy `argocd-application-controller`-owned FRR containers (`frr`, `reloader`, `frr-metrics`), FRR `initContainers`, FRR `volumes`, and `speaker`'s own FRR `volumeMounts` and `METALLB_BGP_TYPE` / `FRR_*` env vars. Validate the patch with `--dry-run=server`, apply it live, wait for `DaemonSet/metallb-speaker` rollout across all 3 k3s HA nodes (`1/1 Running` per node), verify `.20`, `.53`, and `.54` stay reachable, and re-run live SSA dry-run of MetalLB `0.16.2` asserting `containers == ['speaker']`.
-    - Commit and push `infrastructure/controllers/metallb/{config.json,values.yaml}` (`targetRevision: "0.16.2"`), sync `0.16.2`, and restore automated sync once healthy.
-    - Verify `metallb-controller` and all 3 `metallb-speaker` pods run `v0.16.2` (`1/1 Running`), `IPAddressPool/production` and `L2Advertisement/production` remain intact, Traefik VIP `192.168.1.20` and Pi-hole VIPs `.53`/`.54` answer cleanly, and remove obsolete `ConfigMap/metallb-frr-startup` if flagged for pruning.
-
-### 6.4 Phase 4: Longhorn 7-hop sequential storage upgrade (Steps 12 through 18)
-
-Execute all 7 minor hops strictly one hop per commit in exact order:
-`1.6.1 -> 1.7.3 -> 1.8.2 -> 1.9.2 -> 1.10.5 -> 1.11.3 -> 1.12.2 -> 1.13.0`
-
-- **Pre-Hop-1 offline audit:** Render all 7 chart versions offline (`helm template`) and inspect container lists, CRD/webhook changes, and `1.13.0`'s `NetworkPolicy` manifests before starting Hop 1 (because Longhorn cannot downgrade once Hop 1 lands).
-- **Hop 1 (`1.6.1 -> 1.7.3`) config prerequisite:** Update `infrastructure/controllers/longhorn/values.yaml` from `{}` to:
-  ```yaml
-  preUpgradeChecker:
-    jobEnabled: false
-    upgradeVersionCheck: true
-  ```
-- **Mandatory per-hop loop (Steps 12 through 18):**
-  1. Verify all 3 k3s HA nodes are `Ready`, all 9 Longhorn volumes (`6` in `home`, `3` in `vault`) report `STATE=attached` and `ROBUSTNESS=healthy`, and zero replica rebuilds are in progress.
-  2. Render the next hop offline (`helm template longhorn ... --version <next>`) and run live `kubectl apply --server-side --force-conflicts --dry-run=server` checking zero CRD/webhook errors.
-  3. Update `infrastructure/controllers/longhorn/config.json` `targetRevision` to `<next>`, regenerate `ARCHITECTURE.md`, commit, and push.
-  4. Wait for `longhorn-manager` DaemonSet, `longhorn-driver-deployer`, `longhorn-ui`, and CSI pods to roll cleanly across all 3 nodes.
-  5. Keep `concurrent-automatic-engine-upgrade-per-node-limit: 0` throughout all 7 hops and perform explicit, serialized per-volume live engine upgrades to the current hop's engine image (`longhornio/longhorn-engine:v<next>`) when required by Longhorn's engine compatibility window (at minimum every 1 to 2 minor hops and after final Hop 7 `1.13.0`). Upgrade the 3 Vault Raft volumes (`data-vault-0`, `data-vault-1`, `data-vault-2`) strictly one volume at a time, verifying `vault operator raft list-peers` and `3/3` unsealed quorum between each volume.
-  6. Verify `argocd/longhorn` is `Synced / Healthy` (cleaning up any obsolete removed Services such as `longhorn-engine-manager`, `longhorn-replica-manager`, or `longhorn-conversion-webhook` once the hop settles), all 9 volumes remain `attached` and `healthy`, Vault stays `3/3` unsealed, and all 6 stateful `home` workloads remain responsive before starting the next hop.
-- **Hop 7 (`1.12.2 -> 1.13.0`) proactive `NetworkPolicy` config (`UPG-04`):** Commit the pre-verified `networkPolicies` values (such as `networkPolicies.type: "k3s"` and any required Traefik ingress allowance from `kube-system`) in `infrastructure/controllers/longhorn/values.yaml` *with* Hop 7, and confirm `https://longhorn.teegeedoubleyou.work` (`HTTP 200`, `SSL_VERIFY=0`) and cross-node pod/volume I/O pass immediately after sync.
-
-### 6.5 Phase 5 (Optional): Out-of-band Argo CD control-plane upgrade
-
-Only after Phases 1 through 4 complete and soak cleanly:
-- Back up `argocd-cm`, `argocd-rbac-cm`, `argocd-cmd-params-cm`, and all `Application`, `ApplicationSet`, and `AppProject` CRs.
-- Upgrade Argo CD sequentially one minor version at a time (`v3.4.4 -> v3.5.10 -> v3.6.4`), re-applying the `FND-016` `EndpointSlice` exclusion override on `argocd-cm` if the upstream install manifest resets `argocd-cm`.
-- Verify all 22 `Application`s (`root-app` plus 21 `ApplicationSet` applications) remain `Synced` and `Healthy` with zero `ExcludedResourceWarning`s.
+| Component | Current version | Status |
+| :--- | :--- | :--- |
+| `pihole-2` & `pihole-1` | chart `2.39.0` (`2026.11.0`) | Already upgraded on `main` (`573b2f5`, `ec04e9c`). Retained as DNS regression probes; check pod placement before each k3s drain (no `podAntiAffinity`). |
+| `uptime-kuma` | `louislam/uptime-kuma:2.5.13` | Already upgraded on `main` (`6b33641`). |
+| `scrypted` | `koush/scrypted:v0.147.0-noble-full` | Already upgraded on `main` (`b567a0b`). Pinned to `zack-node-01`; brief downtime during Steps 19 and 22. |
+| Vault (`vault`) | chart `0.32.0` / `1.21.2` | Out of scope (`FND-012` inline AWS KMS keys stay out of Git); smoke-tested during Wave 6. |
+| `cloudflare-kubernetes-gateway` | `v0.8.2` | Out of scope; smoke-tested during Wave 6. |
 
 ---
 
-## 7. Cutover, safety gates, and execution governance
+## 5. Pre-upgrade compatibility audit and risks (`UPG-01` through `UPG-13`)
 
-### Phase 0: Pre-upgrade backups, tooling, and cluster hygiene
+Every item below was verified against the live cluster, repository manifests, or upstream release matrices (including the independent k3s HA and Argo CD v3 SME audit).
 
-1. Land the Phase 0 tooling commit containing updated `bootstrap/applicationsets/infrastructure-controllers.yaml` (per-controller `"automated": false` / `"selfHeal": false` `templatePatch`) and `scripts/track-migration-step.sh` (`--allow-namespace-rollout` and unconditional `Prune=false` PVC verification), and verify `root-app` and all 22 `Application`s stay `Synced` and `Healthy`.
-2. Create `~/.local/state/package-upgrade-backup/steps/` (`chmod 700`).
-3. Verify all 3 k3s HA nodes `Ready`, all 3 Vault pods `1/1 Running` (`Initialized: true`, `Sealed: false`), and all 9 Longhorn volumes `attached` and `healthy`.
-4. Create 6 fresh `longhorn.io/v1beta2` `Snapshot` CRs (`pre-upgrade-bookstack-storage`, `pre-upgrade-bookstack-uploads`, `pre-upgrade-pihole-1`, `pre-upgrade-pihole-2`, `pre-upgrade-scrypted`, `pre-upgrade-uptime-kuma`) and wait until all 6 report `READYTOUSE=true`. Export off-cluster copies of small critical stateful data (Uptime Kuma SQLite DB, Pi-hole config/teleporter, Scrypted config) into `~/.local/state/package-upgrade-backup/`.
-5. Capture a fresh Vault Raft snapshot (`vault operator raft snapshot save`, `chmod 600`) and a BookStack MariaDB SQL dump on `192.168.1.6`.
-6. Delete the stale failed `job.batch/longhorn-uninstall` in `longhorn-system` (`UPG-04`).
-7. Export baseline Pod/PVC/Argo CD state, explicitly generating `~/.local/state/package-upgrade-backup/pvc-baseline.txt` in exact `PVC PV SIZE` columns so `scripts/track-migration-step.sh` runs PV-binding and `Prune=false` anomaly checks.
-8. Create annotated Git tag `pre-package-upgrade` on `main`.
-
-### Standard single-package commit loop
-
-1. Run offline rendering (`kubectl kustomize` or `helm template`) and live `--server-side --force-conflicts --dry-run=server` (plus container-list assertion for any controller whose container list changes).
-2. Execute any required pre-sync guard (`UPG-01` or `UPG-02`) before committing.
-3. Update the target `config.json` / `values.yaml` / `deployment.yaml` and regenerate `ARCHITECTURE.md` (`python3 scripts/generate-architecture.py && python3 scripts/generate-architecture.py --check`).
-4. Capture pre-upgrade snapshot via `./scripts/track-migration-step.sh snapshot --pre <step> <app> <namespace> ~/.local/state/package-upgrade-backup`.
-5. Commit and push to `main`. Wait for Argo CD sync and `kubectl rollout status --timeout=300s`.
-6. Run post-upgrade snapshot (`--allow-pod-rollout` because image/chart upgrades replace Pods), functional probes, and record one row in `.audit/package-upgrade.tsv`.
-7. Hold across at least one 3-minute Argo CD refresh cycle (15 to 30 minutes for `pihole-2` and `pihole-1`) before advancing.
+| ID | Severity | Affected package | Verified issue and evidence | Required remediation before or during upgrade |
+| :--- | :--- | :--- | :--- | :--- |
+| `UPG-01` | `Critical` | `vault-secrets-operator` (`1.4.0` -> `2.0.0`) | VSO `2.0.0` removes `kube-rbac-proxy` and moves `https` onto `manager`. Live `--show-managed-fields` proved `Deployment/vault-secrets-operator-controller-manager` containers are owned by `('helm', 'Apply')`; SSA kept both containers with duplicate `"https"` port warnings. Direct `1.4.0 -> 2.0.0` jump is safe (zero HCP CRs; all 3 `VaultAuth`s use `method: kubernetes`). | Set `"automated": false` in `config.json` (`UPG-05`), validate and apply the JSON patch removing `kube-rbac-proxy`, re-run live SSA dry-run asserting `containers == ['manager']`, push and sync `2.0.0`, prune the 2 HCP CRDs and 4 HCP ClusterRoles *before* taking the final clean `track-migration-step.sh` snapshot, verify VSO `2.0.0` `-o wide` columns (`$4` `HEALTHY`, `$5` `READY`), and restore auto-sync. |
+| `UPG-02` | `Critical` | `metallb` (`0.15.3` -> `0.16.2`) | MetalLB `0.16.2` moves FRR into a `frrk8s` subchart (`+17` objects). Live SSA retained legacy `['speaker', 'frr', 'reloader', 'frr-metrics']` owned by `('argocd-application-controller', 'Update')`. Under `0.15.3`, `speaker` also mounts FRR volumes (`reloader`) and carries `METALLB_BGP_TYPE=frr` / `FRR_*` env vars. | Set `frrk8s.enabled: false` and `speaker.frr.enabled: false` in `values.yaml`. Set `"automated": false` in `config.json` (`UPG-05`). Inspect live `DaemonSet/metallb-speaker`, validate (`--dry-run=server`) and apply one atomic JSON patch removing the 3 FRR containers, FRR `initContainers`, FRR `volumes`, and `speaker`'s FRR `volumeMounts` and env vars, verify SSA dry-run `containers == ['speaker']`, push and sync `0.16.2`, prune `ConfigMap/metallb-frr-startup` *before* taking the final clean snapshot, verify VIPs `.20`/`.53`/`.54`, and restore auto-sync. |
+| `UPG-03` | `Critical` | `longhorn` (`1.6.1` -> `1.13.0`) | Longhorn forbids skipping minor versions; requires `preUpgradeChecker.jobEnabled: false` under Argo CD; enforces `EngineImage` `cliAPIMinVersion` compatibility; has a critical attachment bug on **`open-iscsi 2.1.12`** (Longhorn `#13733`); and `1.7.3–1.10.5` are untested on K8s `1.35`. Setting `concurrent-automatic-engine-upgrade-per-node-limit: 1` can upgrade all 3 Vault Raft volumes across `zack-node-01..03` simultaneously. | Verify `dpkg -l open-iscsi` is not `2.1.12` on all 3 nodes in Wave 0. Offline-render all 7 hops pre-Wave-4A. Set `preUpgradeChecker.jobEnabled: false` on Hop 1. Transit `1.7.3–1.10.5` without long pauses to reach safe parking point `1.11.3`. Keep `concurrent-automatic-engine-upgrade-per-node-limit: 0`, inspect `EngineImage` `cliAPIMinVersion` / `incompatible` on every hop, and run serialized single-volume V1 engine upgrades (1 Vault volume at a time) at `1.8.2`, `1.10.5`, `1.12.2`, and `1.13.0`. |
+| `UPG-04` | `High` | `longhorn` (`1.13.0`) + k3s `kube-router` | Stale failed `job.batch/longhorn-uninstall` exists in `longhorn-system`. Longhorn `1.13.0` independently defaults `networkPolicies.restrictInternalTraffic: true` (rendering 6 internal `NetworkPolicy` objects), which k3s's embedded `kube-router` enforces by default unless `--disable-network-policy` is set. | Delete `job.batch/longhorn-uninstall` in Wave 0. Check whether `--disable-network-policy` is set on k3s and audit rendered `1.13.0` `NetworkPolicy` objects pre-Wave-4A. Commit verified `networkPolicies` values (`type: "k3s"` plus Traefik ingress from `kube-system`, or `restrictInternalTraffic: false`) with Hop 7 — or park safely at **`1.12.2`** (supports K8s `1.34–1.37` without `1.13.0`'s new default `NetworkPolicy` blast radius). |
+| `UPG-05` | `High` | Per-controller sync hold under `selfHeal: true` | Commit `7c7a224` enabled `selfHeal: true` on `infrastructure-controllers`, and `templatePatch` `automated: null` Strategic Merge Patch on pointer structs is fragile. | Refactored [infrastructure-controllers.yaml](../../bootstrap/applicationsets/infrastructure-controllers.yaml) to omit `automated` from base `template` and emit `spec.syncPolicy.automated` only in `templatePatch` when enabled. Verify offline with `argocd appset generate` before Wave 3A. |
+| `UPG-06` | `Medium` | `homepage` (`1.13.2` -> `v2.9.1`) | Major version jump enforces strict YAML parsing and `@kubernetes/client-node 2.0.2`. `HOMEPAGE_ALLOWED_HOSTS` is already configured and zero `{{HOMEPAGE_VAR_*}}` references exist. | Pin `ghcr.io/gethomepage/homepage:v2.9.1`, verify zero `YAMLException` / RBAC errors, and confirm cluster/node widgets render. |
+| `UPG-07` | `Medium` | `bookstack` (`26.5.1` -> `26.9.3`) | Enforces explicit `APP_KEY` (verified wired via `bookstack-secret/app_key`) and runs forward-only Laravel DB migrations on `192.168.1.6:3306`. Uses `strategy: Recreate` with 2 RWO PVCs. | Capture MariaDB `mysqldump` in Wave 0, allow `--timeout=180s` for `Recreate`, and verify migrations, OIDC SSO, and shelves. |
+| `UPG-08` | `Low` (`Closed`) | `uptime-kuma` & `scrypted` | Completed in `6b33641` and `b567a0b`. | Keep in post-upgrade regression probes; expect brief `scrypted` downtime during Steps 19 and 22 (`zack-node-01` drain). |
+| `UPG-09` | `Medium` | `cert-manager` (`v1.21.3`) & `trust-manager` (`v0.26.0`) | Removes compromised eMudhra root CAs and Go `1.26.10` CVEs. `cert-manager v1.21.3` drops 2 `cert-manager-tokenrequest` RBAC objects. `trust-manager v0.25.0` switched webhook CA bundle injection from `Certificate` to TLS `Secret`. | Upgrade `cert-manager` first, delete the 2 obsolete `cert-manager-tokenrequest` objects *before* final clean snapshot, then upgrade `trust-manager` and verify `ValidatingWebhookConfiguration/trust-manager` CA bundle and `Bundle` CRs. |
+| `UPG-10` | `Low` | Legacy Helm Secrets | Pre-Argo-CD revision `1` Helm Secrets remain for `cert-manager`, `trust-manager`, and `vault-secrets-operator`. | Harmless; optionally archive and delete after Wave 6B completes. |
+| `UPG-11` | `Critical` | `k3s` HA (`v1.35.4+k3s1 -> v1.35.11+k3s1 -> v1.36.7+k3s1`) | `get.k3s.io` overwrites **both** `/etc/systemd/system/k3s.service` AND `/etc/systemd/system/k3s.service.env` (where `K3S_TOKEN` and `K3S_URL` often live on followers `zack-node-02`/`03`). Losing `--disable=servicelb` re-enables KlipperLB and breaks MetalLB VIPs. Additionally, `apps/pihole/` has no `podAntiAffinity` (draining `node-03` can co-locate both Pi-holes on `node-02`), and Longhorn `node-drain-policy` blocks drain if any volume has `numberOfReplicas: 1`. | Audit `k3s.service`, `k3s.service.env`, and `/etc/rancher/k3s/config.yaml` on all 3 nodes in Wave 0 and migrate all per-node flags/tokens into `/etc/rancher/k3s/config.yaml` before Wave 6A. Verify `numberOfReplicas >= 2` on all 9 Longhorn volumes and verify `pihole-1` and `pihole-2` are not co-located on the next target node before each drain. Upgrade `node-03 -> node-02 -> node-01` (last), stepping down Vault leader before drain and waiting for `3/3` etcd, `3/3` Vault unsealed, and `9/9` Longhorn healthy between nodes. |
+| `UPG-12` | `Critical` | `k3s` bundled Traefik chart `v40.x` (`v3.7.19`) + K8s `1.36` gate | Bundled Traefik Helm chart `v40.0.0` (shipped in both `v1.35.11+k3s1` and `v1.36.7+k3s1`) moved `service.type`, `service.loadBalancerIP`, `service.externalIPs`, and `service.externalTrafficPolicy` under **`service.spec.*`** and **silently ignores** legacy top-level `service.*` keys. Argo CD `v3.4.4` only supports K8s `<1.36`. | Audit `kubectl get helmchart,helmchartconfig -A -o yaml` and `/var/lib/rancher/k3s/server/manifests/*` in Wave 0; update any legacy `HelmChartConfig/traefik` `service.*` keys to `service.spec.*` in lockstep with Wave 6A. Complete Wave 4 (Longhorn `>=1.11.3`) and Wave 5 (Argo CD `>=v3.5.10`) before Wave 6B (`v1.36.7+k3s1`). De-risk Traefik `v40.x` in Wave 6A (`v1.35.11+k3s1`) before irreversible `1.36` etcd writes in Wave 6B. |
+| `UPG-13` | `Critical` | `argocd` (`v3.4.4 -> v3.5.10 -> v3.6.4`) | Client-side `kubectl apply` fails on >262KB Argo CD v3 CRDs. Applying upstream `install.yaml` resets `argocd-cmd-params-cm` (`server.insecure: "true"`), causing an infinite HTTP `307` redirect loop behind Traefik `IngressRoute` (`argocd-server:80`). Argo CD `v3.5` also upgrades embedded **Helm 3 -> Helm 4 (`v4.2.0`)**, which can produce render diffs and trigger unplanned auto-syncs across all 8 Helm apps. | Apply Argo CD manifests using `kubectl apply -n argocd --server-side --force-conflicts -f ...`, immediately restore `argocd-cm` (`FND-016`), `argocd-cmd-params-cm` (`server.insecure: "true"`), and `argocd-rbac-cm`, restart `deploy/argocd-server`, and soak Wave 5A (`v3.5.10`) while verifying `oci://quay.io/jetstack/charts/*` and inspecting all 8 Helm apps under Helm 4 before advancing to Wave 5B (`v3.6.4`). |
 
 ---
 
-## 8. Acceptance criteria, verification, and rollback invariants
+## 6. Acceptance criteria, verification, and rollback invariants
 
 ### Static checks (pre-commit)
 
-- Zero floating tags remain in `apps/` (`grep -rnE 'image:.*(:latest|:2(["[:space:]]|$))' apps/` returns empty).
+- Zero floating tags remain in `apps/` after Step 1 (`grep -rnE 'image:.*(:latest|:2(["[:space:]]|$))' apps/` returns empty).
 - Every Kustomize app passes `kubectl kustomize <dir> >/dev/null` and every Helm controller passes `helm template` at its target revision.
+- `argocd appset generate bootstrap/applicationsets/infrastructure-controllers.yaml` proves `"automated": false` omits `spec.syncPolicy.automated` completely.
 - `python3 scripts/generate-architecture.py --check` exits `0` with every step commit.
-- `specs/package_upgrade/findings-log.md` passes the secret-hygiene regex scan with zero findings left `Open`.
+- [findings-log.md](./findings-log.md) passes the secret-hygiene regex scan with zero findings left `Open`.
 
 ### Runtime checks (post-upgrade)
 
-- All **22 of 22** Argo CD `Application`s (`root-app` plus 21 `ApplicationSet` applications) report `Synced`, `Healthy`, and `<none>` conditions.
+- All **3 of 3** k3s HA nodes (`zack-node-01..03`) report `Ready` on `v1.36.7+k3s1` (or `v1.35.11+k3s1` if parked at Wave 6A), `etcd` is `3/3` healthy, Klipper `servicelb` remains disabled, and bundled Traefik runs cleanly on `v3.7.19` (chart `v40.x`).
+- Argo CD control plane runs `v3.6.4`, `argocd-cmd-params-cm` retains `server.insecure: "true"`, `argocd-cm` retains the `FND-016` override, and all **22 of 22** Argo CD `Application`s (`root-app` plus 21 `ApplicationSet` applications) report `Synced`, `Healthy`, and `<none>` conditions.
 - All **16** HTTPS endpoints (`argocd`, `longhorn`, `vault`, `traefik`, `headlamp`, `bookstack`, `homepage`, `pihole-1`, `pihole-2`, `scrypted`, `uptime-kuma`, `plex`, `proxmox`, `synology`, `unifi`, `wireguard`) return expected HTTP status codes with `SSL_VERIFY=0`.
 - Both Pi-hole VIPs (`192.168.1.53` and `192.168.1.54`) resolve internal (`argocd.teegeedoubleyou.work -> 192.168.1.20`) and external (`cloudflare.com`) queries over UDP and TCP, and `/admin/login` returns `HTTP 200`.
-- All **6** `home` PVCs match Phase 0 PV bindings with `Prune=false`; all **9** Longhorn volumes report `attached` and `healthy` on `longhornio/longhorn-engine:v1.13.0`; all **9** PVs remain `Retain`.
-- All **4** `VaultStaticSecret`s report `HEALTHY=True READY=True` under VSO `2.0.0`, all Certificates report `READY=True` under `cert-manager v1.21.3`, and Vault remains `3/3` unsealed.
+- All **6** `home` PVCs and all **3** `vault` PVCs (`data-vault-0..2`) match Wave 0 PV bindings; `home` PVCs retain `Prune=false`; all **9** Longhorn volumes report `attached` and `healthy` on the target engine version (`v1.13.0`, or `v1.12.2` if parked at Wave 4B Hop 6); all **9** PVs remain `Retain`.
+- All **4** `VaultStaticSecret`s report `HEALTHY=True READY=True` under VSO `2.0.0`, all Certificates report `READY=True` under `cert-manager v1.21.3`, `ValidatingWebhookConfiguration/trust-manager` has a valid CA bundle, Vault remains `3/3` unsealed, and `cloudflare-kubernetes-gateway` remains `Running`.
 
 ### Rollback procedures and invariants
 
 | Failure point | Rollback procedure and caveats |
 | :--- | :--- |
-| Stateless apps (`homepage`, `headlamp`) or `cert-manager` / `trust-manager` / `pihole-2` / `pihole-1` | `git pull --ff-only origin main && git revert <step-sha> --no-edit && git push origin main`. Automated sync rolls the workload back to the prior pinned tag or chart version. (For `pihole-2`, primary DNS `pihole-1` stays untouched during hold.) |
-| Stateful app with DB schema migration (`bookstack`, `uptime-kuma`, `scrypted`) | `git revert <step-sha> && git push` rolls back the container image. If forward-only schema migrations prevent older app startup, restore `bookstack` MariaDB from Phase 0 `mysqldump` or restore the affected Longhorn volume from its Phase 0 `pre-upgrade-*` snapshot. |
-| SSA-guarded controllers (`vault-secrets-operator`, `metallb`) | `git revert <step-sha> && git push` restores the previous chart version (`1.4.0` or `0.15.3`). Because `infrastructure-controllers` has `prune: false`, no CRDs or VIP pools are deleted during rollback. |
-| Longhorn (`1.6.1 -> 1.13.0` hops) | **Longhorn does not support minor-version downgrades.** Never revert `targetRevision` to a lower Longhorn minor version after `longhorn-manager` has migrated CRDs. Pause progression, inspect `longhorn-manager` logs and `volumes.longhorn.io`, fix forward within the current minor patch, or restore critical volumes from Phase 0 Longhorn snapshots (`reclaimPolicy: Retain`). |
+| Wave 1 (`homepage`, `headlamp`) or Wave 2 (`cert-manager`, `trust-manager`) | `git pull --ff-only origin main && git revert <step-sha> --no-edit && git push origin main`. Automated sync rolls the workload back cleanly. |
+| Wave 1 (`bookstack`) | `git revert <step-sha> && git push` rolls back the image. If forward-only Laravel migrations prevent `26.5.1` startup, restore `bookstack` MariaDB from the Wave 0 `mysqldump`. |
+| Wave 3A (`vault-secrets-operator`) or Wave 3B (`metallb`) | `git revert <step-sha> && git push` restores `1.4.0` or `0.15.3`. Because `infrastructure-controllers` keeps `prune: false`, no CRDs or VIP pools are deleted during rollback. |
+| Wave 4A / 4B (Longhorn `1.6.1 -> 1.13.0` hops) | **Longhorn does not support minor-version downgrades.** Never revert `targetRevision` to a lower Longhorn minor version after `longhorn-manager` migrates CRDs. Pause progression, inspect `longhorn-manager` logs and `volumes.longhorn.io`, fix forward within the current minor patch, or restore critical volumes from Wave 0 snapshots and off-cluster backups (`reclaimPolicy: Retain`). |
+| Wave 5A / 5B (Argo CD `v3.4.4 -> v3.5.10 -> v3.6.4`) | Re-apply the prior Argo CD minor release manifest with `--server-side --force-conflicts`, restore backed-up `argocd-cm`, `argocd-cmd-params-cm`, and `argocd-rbac-cm`, and restart `deploy/argocd-server`. Live workloads stay running unaffected. |
+| Wave 6A (`k3s v1.35.4+k3s1 -> v1.35.11+k3s1`) | Patch rollback within `1.35` is straightforward if needed, and any `HelmChartConfig/traefik` edit is reversible in place without touching `etcd` minor schema. |
+| Wave 6B (`k3s v1.35.11+k3s1 -> v1.36.7+k3s1`) | **Kubernetes / k3s does not support in-place minor-version downgrades** after `etcd` schema writes on `v1.36`. If `zack-node-03` fails before touching `node-02`/`01`, keep it cordoned and fix forward; full rollback to `v1.35.11+k3s1` requires stopping k3s on all 3 nodes, restoring the pre-Wave-6B `etcd` snapshot (`k3s server --cluster-reset --cluster-reset-restore-path=...`) with the backed-up server token, and reinstalling `v1.35.11+k3s1`. |

@@ -1,6 +1,6 @@
 # Package upgrade findings and resolution log
 
-This document records pre-implementation review findings and live execution deviations for [spec.md](./spec.md), [plan.md](./plan.md), and [test-plan.md](./test-plan.md) on the homelab k3s HA cluster.
+This document records pre-implementation review findings, independent k3s HA and Argo CD v3 SME audit findings, and live execution deviations for [spec.md](./spec.md), [plan.md](./plan.md), and [test-plan.md](./test-plan.md) on the homelab k3s HA cluster.
 
 ## 1. Purpose and scope
 
@@ -13,27 +13,34 @@ Live upgrades use two separate records:
 
 ### Numbering, severity, and status
 
-- Number findings sequentially as `PFND-NNN`. Pre-implementation review findings occupy `PFND-001` through `PFND-008`. Live execution findings start at `PFND-009`.
+- Number findings sequentially as `PFND-NNN`. Pre-implementation review and SME audit findings occupy `PFND-001` through `PFND-015`. Live execution findings start at `PFND-016`.
 - Severity levels: `Critical`, `High`, `Medium`, `Low`.
 - Status states: `Open`, `Resolved (back-port pending)`, `Closed (back-ported)`.
 - Secret hygiene: never paste Kubernetes `Secret` data, base64 payloads, Vault tokens, AWS KMS keys, TLS private keys, Cloudflare tokens, OIDC client secrets, or admin passwords. Replace sensitive values with `<REDACTED>`.
 
 ## 2. Summary index
 
-| ID | Stage | Phase / Step | App / Component | Severity | Summary | Back-port target | Status |
+| ID | Stage | Wave / Step | App / Component | Severity | Summary | Back-port target | Status |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `PFND-001` | Pre-implementation | Phase 0 and Phase 3 / Steps 10, 11 | `infrastructure-controllers`, `vault-secrets-operator`, `metallb` | `Critical` | Commit `7c7a224` enabled `selfHeal: true` on `infrastructure-controllers` with no per-app sync pause mechanism, breaking both `UPG-01`/`UPG-02` pre-sync patch options. | `bootstrap/applicationsets/infrastructure-controllers.yaml`, `spec.md`, `plan.md` | `Closed (back-ported)` |
-| `PFND-002` | Pre-implementation | Phase 4 / Steps 12–18 | `longhorn`, `vault` | `Critical` | `concurrent-automatic-engine-upgrade-per-node-limit: 1` caps concurrency per node, allowing all 3 Vault Raft volumes across `zack-node-01..03` to upgrade simultaneously. | `spec.md`, `plan.md` | `Closed (back-ported)` |
-| `PFND-003` | Pre-implementation | Phase 3 / Step 11 | `metallb` | `Critical` | `UPG-02` pre-sync JSON patch on `DaemonSet/metallb-speaker` omitted stripping `speaker`'s own FRR `volumeMounts` and `METALLB_BGP_TYPE` / `FRR_*` env vars while `0.15.3` is running. | `spec.md`, `plan.md` | `Closed (back-ported)` |
-| `PFND-004` | Pre-implementation | Phase 0 and Phase 4 / Steps 12–18 | `track-migration-step.sh` | `High` | `--allow-pod-rollout` matches pods via `*"$app"*`, causing false-positive exit `2` on `longhorn-system` (`csi-*`, `engine-image-*`, `instance-manager-*`), and missing `pvc-baseline.txt` silently skipped PVC `Prune=false` checks. | `scripts/track-migration-step.sh`, `spec.md`, `plan.md` | `Closed (back-ported)` |
-| `PFND-005` | Pre-implementation | Phase 1 / Steps 2, 6, 7 | `headlamp`, `pihole-2`, `pihole-1` | `High` | Phase 6 completion (`6df9cee`) renamed `Deployment/home-headlamp` to `Deployment/headlamp`, enabled `prune: true` on `headlamp`, and added `extraObjects` PVC templates to both Pi-holes, requiring re-verification of pre-Phase-6 dry-runs. | `spec.md`, `plan.md`, `test-plan.md` | `Closed (back-ported)` |
-| `PFND-006` | Pre-implementation | Phase 0 and Phase 4 / Steps 12–18 | `longhorn` | `High` | Hops 2–6 were left unrendered pre-flight, Hop 7 `NetworkPolicy` handling was reactive, and Phase 0 relied solely on in-cluster Longhorn snapshots for small stateful apps. | `spec.md`, `plan.md`, `test-plan.md` | `Closed (back-ported)` |
-| `PFND-007` | Pre-implementation | Phase 1 / Steps 3, 4, 5 and Verification | `uptime-kuma`, `bookstack`, `scrypted` | `Medium` | Floating-tag regex `image:.*(:latest|:2")` missed unquoted `louislam/uptime-kuma:2`; `app.kubernetes.io/version` also lived in `service.yaml` and `pvc.yaml`; BookStack `Recreate` timeout was missing. | `spec.md`, `plan.md`, `test-plan.md` | `Closed (back-ported)` |
-| `PFND-008` | Pre-implementation | Governance | `specs/package_upgrade/` | `Medium` | Companion `plan.md`, `test-plan.md`, and `findings-log.md` were referenced by `spec.md` but missing, and Application count (`21` vs `22`) was ambiguous. | `spec.md`, `plan.md`, `test-plan.md`, `findings-log.md` | `Closed (back-ported)` |
+| `PFND-001` | Pre-implementation | Wave 0 and Wave 3A–3B / Steps 6, 7 | `infrastructure-controllers`, `vso`, `metallb` | `Critical` | Commit `7c7a224` enabled `selfHeal: true` on `infrastructure-controllers` with no per-app sync pause mechanism. | `bootstrap/applicationsets/infrastructure-controllers.yaml`, `spec.md`, `plan.md` | `Closed (back-ported)` |
+| `PFND-002` | Pre-implementation | Wave 4A–4B / Steps 8–14 | `longhorn`, `vault` | `Critical` | `concurrent-automatic-engine-upgrade-per-node-limit: 1` caps per node, risking simultaneous upgrade of all 3 Vault Raft volumes. | `spec.md`, `plan.md` | `Closed (back-ported)` |
+| `PFND-003` | Pre-implementation | Wave 3B / Step 7 | `metallb` | `Critical` | `UPG-02` pre-sync patch on `DaemonSet/metallb-speaker` omitted stripping `speaker`'s own FRR `volumeMounts` and env vars. | `spec.md`, `plan.md` | `Closed (back-ported)` |
+| `PFND-004` | Pre-implementation | Wave 0 and Wave 4 / Steps 8–14 | `track-migration-step.sh` | `High` | `--allow-pod-rollout` failed on `longhorn-system` (`csi-*`, `engine-image-*`, `instance-manager-*`), and missing `pvc-baseline.txt` skipped `Prune=false` checks. | `scripts/track-migration-step.sh`, `spec.md`, `plan.md` | `Closed (back-ported)` |
+| `PFND-005` | Pre-implementation | Wave 1 / Step 2 | `headlamp`, `pihole-1`, `pihole-2` | `High` | Phase 6 migration (`6df9cee`) renamed `home-headlamp` to `headlamp` and enabled `prune: true` (`pihole` subsequently upgraded in `573b2f5`/`ec04e9c`). | `spec.md`, `plan.md`, `test-plan.md` | `Closed (back-ported)` |
+| `PFND-006` | Pre-implementation | Wave 0 and Wave 4 / Steps 8–14 | `longhorn` | `High` | Hops 2–6 were unrendered pre-flight, Hop 7 `NetworkPolicy` was reactive, and Wave 0 lacked off-cluster backups for small stateful apps. | `spec.md`, `plan.md`, `test-plan.md` | `Closed (back-ported)` |
+| `PFND-007` | Pre-implementation | Wave 1 / Step 3 | `uptime-kuma`, `bookstack`, `scrypted` | `Medium` | Floating-tag regex missed unquoted `louislam/uptime-kuma:2` (`uptime-kuma`/`scrypted` later upgraded in `6b33641`/`b567a0b`); BookStack `Recreate` timeout missing. | `spec.md`, `plan.md`, `test-plan.md` | `Closed (back-ported)` |
+| `PFND-008` | Pre-implementation | Governance | `specs/package_upgrade/` | `Medium` | Companion `plan.md`, `test-plan.md`, and `findings-log.md` were missing, and `21` vs `22` Application count was ambiguous. | `spec.md`, `plan.md`, `test-plan.md`, `findings-log.md` | `Closed (back-ported)` |
+| `PFND-009` | Pre-implementation | Waves 5 and 6 / Steps 15–22 | `argocd`, `k3s`, `traefik` | `Critical` | Adding k3s `v1.36.7+k3s1` requires Argo CD `v3.6.4` (`v3.4.4` supports K8s `<1.36` only) and Longhorn `>=1.11.3` first, plus preserving `k3s.service` flags and draining `zack-node-01` last. | `spec.md`, `plan.md`, `test-plan.md` | `Closed (back-ported)` |
+| `PFND-010` | Pre-implementation (SME `C-1`) | Wave 5A–5B / Steps 15–16 | `argocd` | `Critical` | Argo CD `install.yaml` requires `--server-side --force-conflicts`, resets `argocd-cmd-params-cm` (`server.insecure: "true"`, breaking `argocd.teegeedoubleyou.work` with `307` loops), and `v3.5` upgrades Helm 3 to Helm 4 (`v4.2.0`). | `spec.md`, `plan.md`, `test-plan.md` | `Closed (back-ported)` |
+| `PFND-011` | Pre-implementation (SME `C-2`, `M-1`) | Wave 6A–6B / Steps 17–22 | `k3s`, `traefik` | `Critical` | `get.k3s.io` also overwrites `/etc/systemd/system/k3s.service.env` (HA follower `K3S_TOKEN`/`K3S_URL`), and bundled Traefik chart `v40.x` silently ignores legacy top-level `service.*` keys unless moved under `service.spec.*`. Splitting Wave 6A (`v1.35.11+k3s1`) de-risks Traefik `v40` before irreversible `1.36` etcd writes. | `spec.md`, `plan.md`, `test-plan.md` | `Closed (back-ported)` |
+| `PFND-012` | Pre-implementation (SME `C-3`) | Wave 0 and Wave 3A–3B | `infrastructure-controllers` | `Critical` | Emitting `spec.syncPolicy.automated: null` via `templatePatch` relies on fragile Strategic Merge Patch null-deletion on pointer structs; omitting `automated` from base `template` and emitting it only in `templatePatch` eliminates the risk. | `bootstrap/applicationsets/infrastructure-controllers.yaml`, `spec.md`, `plan.md`, `test-plan.md` | `Closed (back-ported)` |
+| `PFND-013` | Pre-implementation (SME `C-4`) | Wave 0 and Wave 4A–4B | `longhorn`, `open-iscsi` | `Critical` | Missing `open-iscsi 2.1.12` Ubuntu 26.04 check (Longhorn `#13733`), per-hop `EngineImage.cliAPIMinVersion` gate, k3s `kube-router` enforcement check for `1.13.0` NetworkPolicies, and non-stop transit warning for `1.7.3–1.10.5` (first safe park `1.11.3`, optional safe park `1.12.2`). | `spec.md`, `plan.md`, `test-plan.md` | `Closed (back-ported)` |
+| `PFND-014` | Pre-implementation (SME `H-1`, `M-2`) | Wave 6A–6B / Steps 17–22 | `pihole`, `longhorn`, `vault` | `High` | `pihole` lacks `podAntiAffinity` (draining `node-03` can co-locate both Pi-holes on `node-02`), Longhorn `numberOfReplicas >= 2` / `node-drain-policy` was unchecked, and `pvc-baseline.txt` omitted `vault` PVCs (`data-vault-0..2`). | `spec.md`, `plan.md`, `test-plan.md` | `Closed (back-ported)` |
+| `PFND-015` | Pre-implementation (SME `H-2`, `H-3`) | Waves 2–4 / Steps 4–14 | `track-migration-step.sh`, `trust-manager` | `High` | `track-migration-step.sh` exits `2` on `OutOfSync (Requires Pruning)` if run before pruning obsolete objects under `prune: false`; `trust-manager v0.25+` changed webhook CA bundle injection to TLS `Secret`. | `spec.md`, `plan.md`, `test-plan.md` | `Closed (back-ported)` |
 
 ## 3. Standardized finding entry template
 
-Copy this template into Section 5 for each live finding (`PFND-009` and higher):
+Copy this template into Section 5 for each live finding (`PFND-016` and higher):
 
 ```markdown
 ### PFND-NNN Short imperative summary of the gap
@@ -41,7 +48,7 @@ Copy this template into Section 5 for each live finding (`PFND-009` and higher):
 | Field | Value |
 | :--- | :--- |
 | Stage | Live implementation |
-| Phase / Step | Phase X / Step Y |
+| Wave / Step | Wave X / Step Y |
 | App / Component | `<app>` |
 | Severity | `Critical` \| `High` \| `Medium` \| `Low` |
 | Status | `Open` \| `Resolved (back-port pending)` \| `Closed (back-ported)` |
@@ -55,48 +62,16 @@ Copy this template into Section 5 for each live finding (`PFND-009` and higher):
 **Permanent back-port.** File(s) updated in Git to prevent recurrence.
 ```
 
-## 4. Pre-implementation review findings (`PFND-001` through `PFND-008`)
+## 4. Pre-implementation review and SME audit findings (`PFND-001` through `PFND-015`)
 
-### PFND-001 Controller `selfHeal: true` blocks `UPG-01` and `UPG-02` pre-sync patches
+- **`PFND-001` through `PFND-009`:** Initial pre-implementation review findings covering controller `selfHeal: true`, Longhorn per-node engine concurrency, MetalLB `speaker` FRR mounts/env, `track-migration-step.sh` `--allow-namespace-rollout`, Phase 6 renames, Longhorn offline pre-render and off-cluster backups, floating-tag regex, companion governance docs, and k3s `v1.36.7+k3s1` prerequisite ordering. All closed and back-ported.
+- **`PFND-010` (SME `C-1`):** Updated Wave 5A/5B in `spec.md`, `plan.md`, and `test-plan.md` to mandate `kubectl apply -n argocd --server-side --force-conflicts`, immediately restore `argocd-cm`, `argocd-cmd-params-cm` (`server.insecure: "true"`), and `argocd-rbac-cm`, restart `deploy/argocd-server`, and soak Wave 5A (`v3.5.10`) to audit Helm 3 -> Helm 4 render diffs across all 8 Helm apps.
+- **`PFND-011` (SME `C-2`, `M-1`):** Added `/etc/systemd/system/k3s.service.env`, `/var/lib/rancher/k3s/server/manifests/*`, and `kubectl get helmchart,helmchartconfig -A -o yaml` audits to Wave 0, required migrating per-node flags/tokens into `/etc/rancher/k3s/config.yaml`, documented Traefik chart `v40.x` `service.spec.*` silent-ignore behavior, and split Wave 6 into Wave 6A (`v1.35.11+k3s1` de-risking hop) and Wave 6B (`v1.36.7+k3s1`).
+- **`PFND-012` (SME `C-3`):** Refactored `bootstrap/applicationsets/infrastructure-controllers.yaml` to omit `spec.syncPolicy.automated` from base `template` and emit it inside `templatePatch` only when enabled, and added `argocd appset generate` verification to `test-plan.md`.
+- **`PFND-013` (SME `C-4`):** Added `open-iscsi != 2.1.12` host verification, per-hop `EngineImage` `cliAPIMinVersion` / `incompatible` checks, mandatory serialized V1 engine upgrades at `1.8.2`, `1.10.5`, `1.12.2`, and `1.13.0`, k3s `kube-router` NetworkPolicy audit, strict non-stop transit labeling for `1.7.3–1.10.5`, and safe parking points at `1.11.3`, `1.12.2`, and `1.13.0`.
+- **`PFND-014` (SME `H-1`, `M-2`):** Added Pi-hole pod placement checks before each k3s drain, Longhorn `numberOfReplicas >= 2` and `node-drain-policy` Wave 0 checks, transient `2/3` Vault Raft documentation during drain, and `vault` PVC baseline tracking (`pvc-baseline-vault.txt`).
+- **`PFND-015` (SME `H-2`, `H-3`):** Ordered manual pruning of confirmed-obsolete objects *before* final clean `track-migration-step.sh` snapshots on `prune: false` controllers, and added `ValidatingWebhookConfiguration/trust-manager` CA bundle and `Bundle` CRD checks to Step 5.
 
-- **Root cause:** Commit `7c7a224` enabled `selfHeal: true` on `bootstrap/applicationsets/infrastructure-controllers.yaml` without `ignoreApplicationDifferences` or a per-app sync opt-out. Any live `kubectl patch` before commit is reverted by `selfHeal: true`, while any manual UI/CLI sync pause is overwritten by the `ApplicationSet` controller.
-- **Resolution:** Extended `templatePatch` in `bootstrap/applicationsets/infrastructure-controllers.yaml` to support `"automated": false` (setting `spec.syncPolicy.automated: null`) and `"selfHeal": false` in `config.json`, guarded by `hasKey` for `missingkey=error` safety. Updated `spec.md` and `plan.md` to pause via Git before Steps 10 and 11 and restore automated sync after verification.
-
-### PFND-002 Longhorn per-node engine upgrade limit conflicts with Vault Raft quorum
-
-- **Root cause:** `concurrent-automatic-engine-upgrade-per-node-limit: 1` applies per node. Because `vault-0`, `vault-1`, and `vault-2` run across `zack-node-01..03`, a limit of `1` allows Longhorn to upgrade all 3 Vault Raft volumes at once.
-- **Resolution:** Locked `concurrent-automatic-engine-upgrade-per-node-limit: 0` in `spec.md` and `plan.md` and mandated serialized single-volume engine upgrades for the 3 Vault volumes with Raft quorum verification between each volume.
-
-### PFND-003 MetalLB pre-sync patch omitted `speaker` container FRR mounts and env vars
-
-- **Root cause:** Under MetalLB `0.15.3`, the `speaker` container mounts FRR volumes (`reloader`) and uses `METALLB_BGP_TYPE=frr` / `FRR_*` env vars. Removing FRR `volumes` alone fails API validation or crashes `speaker` across all 3 nodes.
-- **Resolution:** Updated `spec.md` and `plan.md` to inspect live `DaemonSet/metallb-speaker`, strip `speaker`'s FRR `volumeMounts` and env vars in the same atomic JSON patch, and validate the patch with `--dry-run=server` before applying live.
-
-### PFND-004 `track-migration-step.sh` failed on `longhorn-system` rollouts and skipped PVC checks when baseline was absent
-
-- **Root cause:** `check_pod_rollout_health` used `*"$app"*` substring matching (excluding `csi-*`, `engine-image-*`, and `instance-manager-*` in `longhorn-system`), and `check_pvc_baseline` returned early when `${backup_dir}/pvc-baseline.txt` did not exist.
-- **Resolution:** Added `--allow-namespace-rollout` to `scripts/track-migration-step.sh`, made the `Prune=false` PVC annotation check run unconditionally, and added explicit `pvc-baseline.txt` generation to Phase 0 in `spec.md` and `plan.md`.
-
-### PFND-005 Phase 6 renames invalidated earlier `headlamp` and Pi-hole dry-runs
-
-- **Root cause:** Commits `2f9e9b5` through `6df9cee` switched `releaseName` on `pihole-2`, `pihole-1`, and `headlamp`, added `extraObjects` PVCs with `tpl` chart labels to both Pi-holes, and enabled `"prune": true` on `headlamp`.
-- **Resolution:** Updated Step 2 to target `Deployment/headlamp`, documented `headlamp`'s `prune: true` opt-in, and required post-Phase-6 `helm template` and live SSA dry-runs for `headlamp`, `pihole-2`, and `pihole-1` in `spec.md`, `plan.md`, and `test-plan.md`.
-
-### PFND-006 Longhorn pre-flight coverage, Hop 7 `NetworkPolicy`, and off-cluster backups
-
-- **Root cause:** Hops 2–6 were deferred to execution time, Hop 7 `NetworkPolicy` settings were reactive, and in-cluster Longhorn snapshots alone do not survive Longhorn metadata corruption.
-- **Resolution:** Added a 7-hop offline render plus container/CRD/`NetworkPolicy` inspection script in `test-plan.md`, required committing `networkPolicies` values with Hop 7, and added off-cluster exports for Uptime Kuma, Pi-hole, and Scrypted in Phase 0.
-
-### PFND-007 Static floating-tag regex miss, incomplete version labels, and BookStack timeout
-
-- **Root cause:** `grep -rnE 'image:.*(:latest|:2")' apps/` missed unquoted `louislam/uptime-kuma:2`; `uptime-kuma` and `scrypted` also set `app.kubernetes.io/version` in `service.yaml` and `pvc.yaml`; BookStack `Recreate` timeout was omitted.
-- **Resolution:** Fixed the regex to `grep -rnE 'image:.*(:latest|:2(["[:space:]]|$))' apps/`, listed all 3 files per app for label updates, and added `--timeout=180s` plus `Recreate` note to Step 4.
-
-### PFND-008 Missing companion governance documents and Application count wording
-
-- **Root cause:** Only `spec.md` existed under `specs/package_upgrade/`, and `22` vs `21` Application counts were not reconciled against `ARCHITECTURE.md`.
-- **Resolution:** Authored `plan.md`, `test-plan.md`, and `findings-log.md`, and clarified `22 (root-app plus 21 ApplicationSet applications)` across all docs.
-
-## 5. Live implementation findings (`PFND-009` and higher)
+## 5. Live implementation findings (`PFND-016` and higher)
 
 No live execution findings recorded yet.

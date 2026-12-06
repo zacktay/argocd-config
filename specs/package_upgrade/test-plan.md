@@ -1,12 +1,12 @@
-# Argo CD stack package upgrade test and verification plan
+# Argo CD stack and k3s HA package upgrade test and verification plan
 
 This plan defines the offline, pre-sync, and post-sync verification procedures for [spec.md](./spec.md) and [plan.md](./plan.md). Every command below is read-only unless explicitly marked as a dry-run.
 
 ## 1. Static and offline verification suite
 
-Run this suite locally before Phase 0 and before every step commit.
+Run this suite locally in Wave 0 and before every step commit.
 
-### 1.1 Repository manifest and floating-tag checks
+### 1.1 Repository manifest, ApplicationSet, and floating-tag checks
 
 ```bash
 #!/usr/bin/env bash
@@ -37,34 +37,33 @@ echo "4. Checking track-migration-step.sh syntax..."
 bash -n scripts/track-migration-step.sh
 ```
 
-After Phase 1 completes (Steps 1 through 5), run the fixed floating-tag gate (must return empty):
+Verify [infrastructure-controllers.yaml](../../bootstrap/applicationsets/infrastructure-controllers.yaml) renders `spec.syncPolicy.automated` accurately (and omits it when `"automated": false`) before Wave 3A (`C-3`):
+
+```bash
+argocd appset generate bootstrap/applicationsets/infrastructure-controllers.yaml -o yaml \
+  | grep -E 'name:|automated:|prune:|selfHeal:'
+```
+
+After Step 1 (`homepage` `v2.9.1`), run the fixed floating-tag gate (must return empty; `uptime-kuma` and `scrypted` are already pinned at `b567a0b`):
 
 ```bash
 grep -rnE 'image:.*(:latest|:2(["[:space:]]|$))' apps/
 ```
 
-### 1.2 Offline Helm pre-render (post-Phase-6 targets and all 7 Longhorn hops)
+### 1.2 Offline Helm pre-render (remaining controllers and all 7 Longhorn hops)
 
-Run this before starting Phase 1 to verify post-Phase-6 `headlamp`, `pihole-2`, and `pihole-1` templates and all 7 Longhorn hops before committing to Hop 1:
+Run this in Wave 0 before starting Wave 1 to verify post-Phase-6 `headlamp` (`0.46.0`), TLS/SSA controllers, and all 7 Longhorn hops before committing to Wave 4A:
 
 ```bash
 helm repo add headlamp https://kubernetes-sigs.github.io/headlamp/
-helm repo add pihole https://mojo2600.github.io/pihole-kubernetes
 helm repo add metallb https://metallb.github.io/metallb
 helm repo add hashicorp https://helm.releases.hashicorp.com
 helm repo add longhorn https://charts.longhorn.io
 helm repo update
 
-# Post-Phase-6 Headlamp and Pi-hole verification
+# Post-Phase-6 Headlamp verification (releaseName: headlamp)
 helm template headlamp headlamp/headlamp --version 0.46.0 -n kube-system \
   -f infrastructure/controllers/headlamp/values.yaml > /dev/null
-
-for inst in pihole-2 pihole-1; do
-  helm template "${inst}" pihole/pihole --version 2.39.0 -n home \
-    -f apps/pihole/values-common.yaml \
-    -f "apps/pihole/${inst}/values.yaml" > "/tmp/${inst}-2.39.0.yaml"
-  grep -q "name: home-${inst}" "/tmp/${inst}-2.39.0.yaml"
-done
 
 # TLS and SSA-guarded controllers
 helm template cert-manager oci://quay.io/jetstack/charts/cert-manager --version v1.21.3 -n cert-manager \
@@ -85,7 +84,7 @@ for ver in 1.7.3 1.8.2 1.9.2 1.10.5 1.11.3 1.12.2 1.13.0; do
 done
 ```
 
-Inspect rendered container lists across all 7 Longhorn hops and inspect all `NetworkPolicy` objects in `/tmp/longhorn-1.13.0.yaml` before starting Hop 1:
+Inspect rendered container lists across all 7 Longhorn hops and inspect all `NetworkPolicy` objects in `/tmp/longhorn-1.13.0.yaml` before starting Wave 4A:
 
 ```bash
 python3 - <<'PY'
@@ -130,30 +129,51 @@ PY
 
 Required container-list assertions:
 
-- **Step 10 (`vault-secrets-operator` `2.0.0`, post-patch):** `Deployment/vault-secrets-operator-controller-manager: containers=['manager']` with zero duplicate `https` port warnings.
-- **Step 11 (`metallb` `0.16.2`, post-patch):** `DaemonSet/metallb-speaker: containers=['speaker']` and zero `DaemonSet/metallb-frr-k8s` objects.
-- **Steps 12–18 (`longhorn`):** Zero unexpected duplicate sidecar containers and zero CRD or webhook dry-run errors.
+- **Step 6 (`vault-secrets-operator` `2.0.0`, post-patch):** `Deployment/vault-secrets-operator-controller-manager: containers=['manager']` with zero duplicate `https` port warnings.
+- **Step 7 (`metallb` `0.16.2`, post-patch):** `DaemonSet/metallb-speaker: containers=['speaker']` and zero `DaemonSet/metallb-frr-k8s` objects.
+- **Steps 8–14 (`longhorn`):** Zero unexpected duplicate sidecar containers and zero CRD or webhook dry-run errors.
 
 ## 3. Post-step runtime verification probes
 
-### 3.1 Argo CD and cluster health check
+### 3.1 Argo CD, cluster health, and PVC bindings (`home` + `vault`)
 
 ```bash
 argocd app list
+kubectl get nodes -o wide
 kubectl get pods -A | grep -Ev 'Running|Completed' || true
 kubectl get cert -A -o wide
 kubectl get vaultstaticsecret -A -o wide
-kubectl get volumes.longhorn.io -n longhorn-system -o wide
+kubectl get volumes.longhorn.io -n longhorn-system -o custom-columns=NAME:.metadata.name,STATE:.status.state,ROBUSTNESS:.status.robustness,REPLICAS:.spec.numberOfReplicas,ENGINE:.status.currentImage
+kubectl get engineimage -n longhorn-system -o custom-columns=NAME:.metadata.name,IMAGE:.spec.image,STATE:.status.state,INCOMPATIBLE:.status.incompatible,CLI_API:.status.cliAPIVersion,CLI_MIN:.status.cliAPIMinVersion
+kubectl get pvc -n vault -o custom-columns=PVC:.metadata.name,PV:.spec.volumeName,SIZE:.spec.resources.requests.storage
 ```
 
 Pass criteria:
 
+- All **3 of 3** k3s nodes report `Ready`.
 - All **22 of 22** Argo CD `Application`s (`root-app` plus 21 `ApplicationSet` applications) report `Synced`, `Healthy`, and `<none>` conditions.
-- All `Certificate` resources report `READY=True`.
-- All 4 `VaultStaticSecret` resources report `HEALTHY=True` and `READY=True`.
-- All 9 Longhorn volumes report `attached` and `healthy`.
+- All `Certificate` resources report `READY=True`; all 4 `VaultStaticSecret` resources report `HEALTHY=True` and `READY=True`.
+- All 9 Longhorn volumes report `attached`, `healthy`, and `REPLICAS >= 2`; zero `EngineImage` objects in active use are `incompatible: true`.
+- All 3 `vault` PVCs (`data-vault-0..2`) match Wave 0 `${BACKUP_DIR}/pvc-baseline-vault.txt`.
 
-### 3.2 Dual Pi-hole DNS probes (Steps 6, 7, 11, and final verification)
+### 3.2 `trust-manager` webhook CA check (Step 5) and Argo CD Helm 4 check (Steps 15–16)
+
+```bash
+# Step 5: trust-manager v0.25+ TLS Secret CA bundle injection
+kubectl get validatingwebhookconfiguration trust-manager \
+  -o jsonpath='{range .webhooks[*]}{.name}: caBundle_len={.clientConfig.caBundle}{"\n"}{end}' | awk '{ print $1, "populated=" (length($2) > 20) }'
+kubectl get bundles.trust.cert-manager.io -A || true
+
+# Steps 15-16: Argo CD server.insecure, FND-016 override, and Helm 4 diffs
+kubectl get cm argocd-cmd-params-cm -n argocd -o jsonpath='server.insecure={.data.server\.insecure}{"\n"}'
+kubectl get cm argocd-cm -n argocd -o yaml | grep -A 5 'resource.exclusions'
+for app in pihole-1 pihole-2 headlamp cert-manager trust-manager vault-secrets-operator metallb longhorn; do
+  echo "=== argocd app diff ${app} ==="
+  argocd app diff "${app}" || true
+done
+```
+
+### 3.3 Dual Pi-hole DNS probes (Steps 7, 14, 17–22, and final verification)
 
 ```bash
 for vip in 192.168.1.54 192.168.1.53; do
@@ -165,7 +185,7 @@ for vip in 192.168.1.54 192.168.1.53; do
 done
 ```
 
-### 3.3 All 16 HTTPS endpoint probes
+### 3.4 All 16 HTTPS endpoint probes
 
 ```bash
 for host in \
@@ -185,14 +205,37 @@ do
 done
 ```
 
-### 3.4 Vault HA quorum probe (Steps 10, 12 through 18)
+### 3.5 Vault HA quorum, `cloudflare-kubernetes-gateway`, and k3s / Traefik `v40.x` probes (Wave 6A and Wave 6B)
+
+Run after each node uncordon and after Steps 19 and 22:
 
 ```bash
+# 1. Verify node version, Ready state, and Pi-hole distribution
+kubectl get nodes -o custom-columns=NAME:.metadata.name,STATUS:.status.conditions[-1].type,VERSION:.status.nodeInfo.kubeletVersion,RUNTIME:.status.nodeInfo.containerRuntimeVersion
+kubectl get pods -n home -l 'app in (pihole-1,pihole-2)' -o wide
+
+# 2. Verify Klipper servicelb stayed disabled (must return empty)
+if kubectl get pods -n kube-system | grep -E 'svclb|klipper'; then
+  echo "FAIL: Klipper servicelb pods detected; --disable=servicelb was lost!" >&2
+  exit 1
+fi
+
+# 3. Verify bundled Traefik HelmChart, VIP 192.168.1.20, and image
+kubectl get helmchart,helmchartconfig -n kube-system
+kubectl get svc traefik -n kube-system -o wide
+kubectl get pods -n kube-system -l app.kubernetes.io/name=traefik \
+  -o jsonpath='{range .items[*]}{.metadata.name}: {.status.phase} ({.spec.containers[0].image}){"\n"}{end}'
+
+# 4. Verify Vault HA quorum and out-of-band cloudflare-kubernetes-gateway
 for pod in vault-0 vault-1 vault-2; do
   echo "=== ${pod} ==="
   kubectl exec -n vault "${pod}" -- vault status | grep -E 'Initialized|Sealed|HA Mode'
 done
 kubectl exec -n vault vault-0 -- vault operator raft list-peers
+kubectl get pods -n cloudflare-gateway -o wide
+
+# 5. Verify scrypted rescheduled cleanly on zack-node-01 (Steps 19 and 22)
+kubectl get pods -n home -l app.kubernetes.io/name=scrypted -o wide
 ```
 
 ## 4. Findings log secret-hygiene scan
