@@ -17,11 +17,6 @@ ingress:
       paths:
         - path: /
           type: Prefix
-          backend:
-            service:
-              name: home-headlamp
-              port:
-                number: 80
   tls:
     - secretName: headlamp-tls-secret
       hosts:

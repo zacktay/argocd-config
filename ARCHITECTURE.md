@@ -21,7 +21,7 @@ flowchart TB
 
     subgraph NS_KUBE_SYSTEM["Namespace: kube-system"]
         SVC_TRAEFIK["Traefik Ingress Controller (VIP 192.168.1.20)"]
-        DEP_KUBE_SYSTEM_HOME_HEADLAMP["home-headlamp"]
+        DEP_KUBE_SYSTEM_HEADLAMP["headlamp"]
         SVC_KUBE_SYSTEM_TRAEFIK_DASHBOARD["traefik-dashboard :9000"]
     end
 
@@ -113,7 +113,7 @@ flowchart LR
         P_TLS_SECS["15 TLS Secrets across 5 namespaces"]
         P_PVCS["6 PVCs: bookstack-storage-uploads-pvc (1Gi), bookstack-uploads-pvc (500Mi), home-pihole-1 (1Gi), home-pihole-2 (1Gi), home-scrypted (10Gi), home-uptime-kuma (2Gi)"]
         P_K8S["Kubernetes API Server"]
-        SA_KUBE_SYSTEM_HOME_HEADLAMP["SA kube-system/home-headlamp (cluster-admin)"]
+        SA_KUBE_SYSTEM_HEADLAMP["SA kube-system/headlamp (cluster-admin)"]
         SA_HOME_HOMEPAGE["SA home/homepage (homepage)"]
         SA_VAULT_VAULT["SA vault/vault (vault-sa-reviewer)"]
         P_ARGO["argocd/argocd v3.4.4 (GitOps)"]
@@ -126,7 +126,7 @@ flowchart LR
     P_VSO -- "secret/headlamp" --> VSEC_KUBE_SYSTEM_HEADLAMP_SECRET
     ISS_LETSENCRYPT_CLUSTER_ISSUER -- "Issues and renews" --> P_TLS_SECS
     SC_LONGHORN -- "Provisions RWO volumes" --> P_PVCS
-    SA_KUBE_SYSTEM_HOME_HEADLAMP --> P_K8S
+    SA_KUBE_SYSTEM_HEADLAMP --> P_K8S
     SA_HOME_HOMEPAGE --> P_K8S
     SA_VAULT_VAULT --> P_K8S
     P_ARGO -- "Reconciles Git to cluster" --> P_K8S

@@ -5,7 +5,7 @@
   "repoURL": "https://kubernetes-sigs.github.io/headlamp/",
   "chart": "headlamp",
   "targetRevision": "0.43.0",
-  "releaseName": "home",
+  "releaseName": "headlamp",
   "prune": true,
   "ignoreDifferences": []
 }
