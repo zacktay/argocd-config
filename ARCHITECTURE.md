@@ -144,7 +144,7 @@ flowchart LR
 | `bookstack` | `home` | `apps/bookstack` | `main` | ApplicationSet config |
 | `home-base` | `home` | `apps/home-base` | `main` | ApplicationSet config |
 | `homepage` | `home` | `apps/homepage` | `main` | ApplicationSet config |
-| `pihole-1` | `home` | `pihole` | `2.36.0` | ApplicationSet config |
+| `pihole-1` | `home` | `pihole` | `2.39.0` | ApplicationSet config |
 | `pihole-2` | `home` | `pihole` | `2.39.0` | ApplicationSet config |
 | `reverse-proxy` | `home` | `apps/reverse-proxy` | `main` | ApplicationSet config |
 | `scrypted` | `home` | `apps/scrypted` | `main` | ApplicationSet config |
