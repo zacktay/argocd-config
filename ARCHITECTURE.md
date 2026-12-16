@@ -26,7 +26,7 @@ flowchart TB
     end
 
     subgraph NS_ARGOCD["Namespace: argocd"]
-        SVC_ARGOCD["Argo CD v3.4.4 (argocd-server :80)"]
+        SVC_ARGOCD["Argo CD v3.6.4 (argocd-server :80)"]
     end
 
     subgraph NS_LONGHORN_SYSTEM["Namespace: longhorn-system"]
@@ -117,7 +117,7 @@ flowchart LR
         SA_KUBE_SYSTEM_HEADLAMP["SA kube-system/headlamp (cluster-admin)"]
         SA_HOME_HOMEPAGE["SA home/homepage (homepage)"]
         SA_VAULT_VAULT["SA vault/vault (vault-sa-reviewer)"]
-        P_ARGO["argocd/argocd v3.4.4 (GitOps)"]
+        P_ARGO["argocd/argocd v3.6.4 (GitOps)"]
     end
 
     P_VSO -- "secret/cloudflare" --> VSEC_CERT_MANAGER_CLOUDFLARE_SECRET

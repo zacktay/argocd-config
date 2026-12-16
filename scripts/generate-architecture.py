@@ -575,7 +575,7 @@ def render_network_diagram(model: dict[str, Any]) -> str:
     ns_nodes["kube-system"].append(("SVC_TRAEFIK", "Traefik Ingress Controller (VIP 192.168.1.20)"))
 
     # Argo CD server
-    ns_nodes["argocd"].append(("SVC_ARGOCD", "Argo CD v3.4.4 (argocd-server :80)"))
+    ns_nodes["argocd"].append(("SVC_ARGOCD", "Argo CD v3.6.4 (argocd-server :80)"))
 
     # Adopted controller apps with UI/API backends not represented by local Deployment YAML
     for app in model["argocd_apps"]:
@@ -776,7 +776,7 @@ def render_platform_diagram(model: dict[str, Any]) -> str:
     for cb in model["cluster_bindings"]:
         cbid = mermaid_id("SA", f"{cb['sa_namespace']}_{cb['sa_name']}")
         lines.append(f'        {cbid}["SA {cb["sa_namespace"]}/{cb["sa_name"]} ({cb["role"]})"]')
-    lines.append('        P_ARGO["argocd/argocd v3.4.4 (GitOps)"]')
+    lines.append('        P_ARGO["argocd/argocd v3.6.4 (GitOps)"]')
     lines.append("    end")
 
     # Edges
