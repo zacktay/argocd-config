@@ -4,7 +4,7 @@
   "syncWave": "0",
   "repoURL": "oci://quay.io/jetstack/charts/trust-manager",
   "chart": "trust-manager",
-  "targetRevision": "v0.22.1",
+  "targetRevision": "v0.26.0",
   "releaseName": "trust-manager",
   "ignoreDifferences": []
 }

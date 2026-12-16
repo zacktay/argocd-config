@@ -140,7 +140,7 @@ flowchart LR
 | `argocd-config` | `argocd` | `infrastructure/configs/argocd-config` | `main` | ApplicationSet config |
 | `cert-manager` | `cert-manager` | `cert-manager` | `v1.21.3` | ApplicationSet config |
 | `cert-manager-config` | `cert-manager` | `infrastructure/configs/cert-manager-config` | `main` | ApplicationSet config |
-| `trust-manager` | `cert-manager` | `trust-manager` | `v0.22.1` | ApplicationSet config |
+| `trust-manager` | `cert-manager` | `trust-manager` | `v0.26.0` | ApplicationSet config |
 | `bookstack` | `home` | `apps/bookstack` | `main` | ApplicationSet config |
 | `home-base` | `home` | `apps/home-base` | `main` | ApplicationSet config |
 | `homepage` | `home` | `apps/homepage` | `main` | ApplicationSet config |
