@@ -30,7 +30,7 @@ flowchart TB
     end
 
     subgraph NS_LONGHORN_SYSTEM["Namespace: longhorn-system"]
-        APP_LONGHORN_SYSTEM_LONGHORN["longhorn (1.7.3)"]
+        APP_LONGHORN_SYSTEM_LONGHORN["longhorn (1.8.2)"]
     end
 
     subgraph NS_VAULT["Namespace: vault"]
@@ -152,7 +152,7 @@ flowchart LR
 | `headlamp` | `kube-system` | `headlamp` | `0.46.0` | ApplicationSet config |
 | `headlamp-config` | `kube-system` | `infrastructure/configs/headlamp-config` | `main` | ApplicationSet config |
 | `traefik-config` | `kube-system` | `infrastructure/configs/traefik-config` | `main` | ApplicationSet config |
-| `longhorn` | `longhorn-system` | `longhorn` | `1.7.3` | ApplicationSet config |
+| `longhorn` | `longhorn-system` | `longhorn` | `1.8.2` | ApplicationSet config |
 | `longhorn-config` | `longhorn-system` | `infrastructure/configs/longhorn-config` | `main` | ApplicationSet config |
 | `metallb` | `metallb-system` | `metallb` | `0.16.2` | ApplicationSet config |
 | `metallb-config` | `metallb-system` | `infrastructure/configs/metallb-config` | `main` | ApplicationSet config |

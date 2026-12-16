@@ -4,7 +4,7 @@
   "syncWave": "0",
   "repoURL": "https://charts.longhorn.io",
   "chart": "longhorn",
-  "targetRevision": "1.7.3",
+  "targetRevision": "1.8.2",
   "releaseName": "longhorn",
   "ignoreDifferences": [
     {
