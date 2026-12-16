@@ -6,6 +6,5 @@
   "chart": "vault-secrets-operator",
   "targetRevision": "2.0.0",
   "releaseName": "vault-secrets-operator",
-  "automated": false,
   "ignoreDifferences": []
 }
