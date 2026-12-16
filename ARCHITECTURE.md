@@ -138,7 +138,7 @@ flowchart LR
 | Application | Target namespace | Chart or path | Revision | Source |
 | :--- | :--- | :--- | :--- | :--- |
 | `argocd-config` | `argocd` | `infrastructure/configs/argocd-config` | `main` | ApplicationSet config |
-| `cert-manager` | `cert-manager` | `cert-manager` | `v1.20.2` | ApplicationSet config |
+| `cert-manager` | `cert-manager` | `cert-manager` | `v1.21.3` | ApplicationSet config |
 | `cert-manager-config` | `cert-manager` | `infrastructure/configs/cert-manager-config` | `main` | ApplicationSet config |
 | `trust-manager` | `cert-manager` | `trust-manager` | `v0.22.1` | ApplicationSet config |
 | `bookstack` | `home` | `apps/bookstack` | `main` | ApplicationSet config |

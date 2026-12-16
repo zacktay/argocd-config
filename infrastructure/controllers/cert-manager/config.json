@@ -4,7 +4,7 @@
   "syncWave": "0",
   "repoURL": "oci://quay.io/jetstack/charts/cert-manager",
   "chart": "cert-manager",
-  "targetRevision": "v1.20.2",
+  "targetRevision": "v1.21.3",
   "releaseName": "cert-manager",
   "ignoreDifferences": []
 }
