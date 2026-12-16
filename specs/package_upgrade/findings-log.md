@@ -38,6 +38,7 @@ Live upgrades use two separate records:
 | `PFND-014` | Pre-implementation (SME `H-1`, `M-2`) | Wave 6A–6B / Steps 17–22 | `pihole`, `longhorn`, `vault` | `High` | `pihole` lacks `podAntiAffinity` (draining `node-03` can co-locate both Pi-holes on `node-02`), Longhorn `numberOfReplicas >= 2` / `node-drain-policy` was unchecked, and `pvc-baseline.txt` omitted `vault` PVCs (`data-vault-0..2`). | `spec.md`, `plan.md`, `test-plan.md` | `Closed (back-ported)` |
 | `PFND-015` | Pre-implementation (SME `H-2`, `H-3`) | Waves 2–4 / Steps 4–14 | `track-migration-step.sh`, `trust-manager` | `High` | `track-migration-step.sh` exits `2` on `OutOfSync (Requires Pruning)` if run before pruning obsolete objects under `prune: false`; `trust-manager v0.25+` changed webhook CA bundle injection to TLS `Secret`. | `spec.md`, `plan.md`, `test-plan.md` | `Closed (back-ported)` |
 | `PFND-016` | Live implementation (Wave 0) | Wave 0 and Wave 4B / Steps 13–14 | `longhorn` | `High` | Offline pre-render of Longhorn `1.12.2` proved `1.12.2` already defaults `networkPolicies.restrictInternalTraffic: true` and renders the same 6 internal `NetworkPolicy` objects as `1.13.0`; `1.11.3` is the last hop without them. | `spec.md`, `plan.md`, `upgrade-flow.md`, `findings-log.md` | `Closed (back-ported)` |
+| `PFND-017` | Live implementation (Wave 4A) | Wave 4A / Step 11 (`1.9.2 -> 1.10.5`) | `longhorn` | `High` | Five Longhorn CRDs kept `spec.conversion.strategy: Webhook` from `1.9.2` while `1.10.5` dropped `v1beta1` and `longhorn-conversion-webhook`, causing Argo CD SSA sync failure and `longhorn-manager` crash-loops until `spec.conversion` was reset to `None`. | `plan.md`, `findings-log.md` | `Closed (back-ported)` |
 
 ## 3. Standardized finding entry template
 
@@ -92,3 +93,21 @@ Copy this template into Section 5 for each live finding (`PFND-016` and higher):
 **Live resolution.** Treat `1.11.3` as the last `NetworkPolicy`-free Longhorn hop and apply any explicit `networkPolicies` override (`restrictInternalTraffic: false` or validated defaults) on Step 13 (`1.11.3 -> 1.12.2`), not Step 14.
 
 **Permanent back-port.** Updated `specs/package_upgrade/spec.md`, `specs/package_upgrade/plan.md`, `specs/package_upgrade/upgrade-flow.md`, and `specs/package_upgrade/findings-log.md`.
+
+### PFND-017 Longhorn 1.10.5 CRD sync blocked by legacy Webhook conversion blocks on 5 CRDs
+
+| Field | Value |
+| :--- | :--- |
+| Stage | Live implementation |
+| Wave / Step | Wave 4A / Step 11 (`1.9.2 -> 1.10.5`) |
+| App / Component | `longhorn` |
+| Severity | `High` |
+| Status | `Closed (back-ported)` |
+
+**What differed from written docs.** Step 11 assumed `1.9.2 -> 1.10.5` would sync all CRDs directly under Argo CD `ServerSideApply=true`, and did not note that `1.10.5` removes `Service/longhorn-conversion-webhook` or prefixes default engine and instance-manager images with `docker.io/`.
+
+**Observed evidence.** On commit `67788ba`, five CRDs (`backingimages.longhorn.io`, `backuptargets.longhorn.io`, `engineimages.longhorn.io`, `nodes.longhorn.io`, `volumes.longhorn.io`) failed Argo CD SSA with `spec.conversion.strategy: Required value` and `spec.conversion.webhookClientConfig: Forbidden: should not be set when strategy is not set to Webhook`, while all five already reported `v1beta1:served=false,storage=false` and `v1beta2:served=true,storage=true`. Because `volumes.longhorn.io` stayed on `longhorn-1.9.2`, `longhorn-manager` `v1.10.5` crash-looped on `strict decoding error: unknown field "spec.backupBlockSize", unknown field "spec.replicaRebuildingBandwidthLimit"`, and Argo CD's sync operation stalled waiting for `DaemonSet/longhorn-manager`. All 9 volumes stayed `attached` and `healthy` on `v1.8.2` engines, and Vault stayed 3/3 unsealed (`Raft 56299`).
+
+**Live resolution.** Patched `spec.conversion` to `{"strategy":"None","webhook":null}` on those 5 CRDs, terminated the stalled Argo CD operation (`argocd app terminate-op longhorn`), re-ran `argocd app sync longhorn`, recreated the 3 `longhorn-manager` pods, and pruned obsolete `Service/longhorn-conversion-webhook`. All 22 CRDs synced to `1.10.5`, `longhorn-post-upgrade` succeeded, and all 9 volumes upgraded serially to `docker.io/longhornio/longhorn-engine:v1.10.5`.
+
+**Permanent back-port.** Updated `specs/package_upgrade/plan.md` and `specs/package_upgrade/findings-log.md`.

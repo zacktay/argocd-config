@@ -151,7 +151,7 @@ Complete each wave in one sitting (non-stop between JSON patch and chart sync); 
 | 8 | 4A | `1.6.1 -> 1.7.3` | Set `preUpgradeChecker: { jobEnabled: false, upgradeVersionCheck: true }` | Delete legacy removed manager Services before clean snapshot |
 | 9 | 4A | `1.7.3 -> 1.8.2` | None | **Serialized V1 engine upgrade** (all 9 vols, 1 Vault vol at a time) |
 | 10 | 4A | `1.8.2 -> 1.9.2` | None | Check `EngineImage` `cliAPIMinVersion` / `incompatible` |
-| 11 | 4A | `1.9.2 -> 1.10.5` | None | **Serialized V1 engine upgrade** (all 9 vols, 1 Vault vol at a time) |
+| 11 | 4A | `1.9.2 -> 1.10.5` | None | Reset legacy `spec.conversion` to `None` on the 5 Webhook CRDs before sync and prune `Service/longhorn-conversion-webhook` (`PFND-017`); **Serialized V1 engine upgrade** using `default-engine-image` (`docker.io/longhornio/...`, all 9 vols, 1 Vault vol at a time) |
 | 12 | 4A | `1.10.5 -> 1.11.3` | Keep `v2-data-engine` disabled | Check `EngineImage`; **Safe parking state (`1.11.3`)** |
 | 13 | 4B | `1.11.3 -> 1.12.2` | Commit pre-verified `networkPolicies` values (`UPG-04`, `PFND-016`) | **Serialized V1 engine upgrade**; **Optional safe parking state (`1.12.2`)** |
 | 14 | 4B | `1.12.2 -> 1.13.0` | None (inherits Step 13 `networkPolicies` values) | **Final serialized V1 engine upgrade**; verify Traefik -> `longhorn-frontend` |
