@@ -154,7 +154,7 @@ flowchart LR
 | `traefik-config` | `kube-system` | `infrastructure/configs/traefik-config` | `main` | ApplicationSet config |
 | `longhorn` | `longhorn-system` | `longhorn` | `1.6.1` | ApplicationSet config |
 | `longhorn-config` | `longhorn-system` | `infrastructure/configs/longhorn-config` | `main` | ApplicationSet config |
-| `metallb` | `metallb-system` | `metallb` | `0.15.3` | ApplicationSet config |
+| `metallb` | `metallb-system` | `metallb` | `0.16.2` | ApplicationSet config |
 | `metallb-config` | `metallb-system` | `infrastructure/configs/metallb-config` | `main` | ApplicationSet config |
 | `vault-config` | `vault` | `infrastructure/configs/vault-config` | `main` | ApplicationSet config |
 | `vault-secrets-operator` | `vault-secrets-operator-system` | `vault-secrets-operator` | `2.0.0` | ApplicationSet config |
