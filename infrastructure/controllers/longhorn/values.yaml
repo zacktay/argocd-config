@@ -1,3 +1,7 @@
 preUpgradeChecker:
   jobEnabled: false
   upgradeVersionCheck: true
+networkPolicies:
+  enabled: false
+  restrictInternalTraffic: true
+  type: "k3s"
