@@ -6,5 +6,6 @@
   "chart": "metallb",
   "targetRevision": "0.15.3",
   "releaseName": "metallb",
+  "automated": false,
   "ignoreDifferences": []
 }
