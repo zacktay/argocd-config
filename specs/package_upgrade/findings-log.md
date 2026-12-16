@@ -37,6 +37,7 @@ Live upgrades use two separate records:
 | `PFND-013` | Pre-implementation (SME `C-4`) | Wave 0 and Wave 4A–4B | `longhorn`, `open-iscsi` | `Critical` | Missing `open-iscsi 2.1.12` Ubuntu 26.04 check (Longhorn `#13733`), per-hop `EngineImage.cliAPIMinVersion` gate, k3s `kube-router` enforcement check for `1.13.0` NetworkPolicies, and non-stop transit warning for `1.7.3–1.10.5` (first safe park `1.11.3`, optional safe park `1.12.2`). | `spec.md`, `plan.md`, `test-plan.md` | `Closed (back-ported)` |
 | `PFND-014` | Pre-implementation (SME `H-1`, `M-2`) | Wave 6A–6B / Steps 17–22 | `pihole`, `longhorn`, `vault` | `High` | `pihole` lacks `podAntiAffinity` (draining `node-03` can co-locate both Pi-holes on `node-02`), Longhorn `numberOfReplicas >= 2` / `node-drain-policy` was unchecked, and `pvc-baseline.txt` omitted `vault` PVCs (`data-vault-0..2`). | `spec.md`, `plan.md`, `test-plan.md` | `Closed (back-ported)` |
 | `PFND-015` | Pre-implementation (SME `H-2`, `H-3`) | Waves 2–4 / Steps 4–14 | `track-migration-step.sh`, `trust-manager` | `High` | `track-migration-step.sh` exits `2` on `OutOfSync (Requires Pruning)` if run before pruning obsolete objects under `prune: false`; `trust-manager v0.25+` changed webhook CA bundle injection to TLS `Secret`. | `spec.md`, `plan.md`, `test-plan.md` | `Closed (back-ported)` |
+| `PFND-016` | Live implementation (Wave 0) | Wave 0 and Wave 4B / Steps 13–14 | `longhorn` | `High` | Offline pre-render of Longhorn `1.12.2` proved `1.12.2` already defaults `networkPolicies.restrictInternalTraffic: true` and renders the same 6 internal `NetworkPolicy` objects as `1.13.0`; `1.11.3` is the last hop without them. | `spec.md`, `plan.md`, `upgrade-flow.md`, `findings-log.md` | `Closed (back-ported)` |
 
 ## 3. Standardized finding entry template
 
@@ -74,4 +75,20 @@ Copy this template into Section 5 for each live finding (`PFND-016` and higher):
 
 ## 5. Live implementation findings (`PFND-016` and higher)
 
-No live execution findings recorded yet.
+### PFND-016 Longhorn 1.12.2 renders the same 6 default NetworkPolicy objects as 1.13.0
+
+| Field | Value |
+| :--- | :--- |
+| Stage | Live implementation |
+| Wave / Step | Wave 0 / Wave 4B Steps 13–14 |
+| App / Component | `longhorn` |
+| Severity | `High` |
+| Status | `Closed (back-ported)` |
+
+**What differed from written docs.** `spec.md`, `plan.md`, and `upgrade-flow.md` stated that Longhorn `1.12.2` avoided `1.13.0`'s default `NetworkPolicy` objects and deferred `networkPolicies` values handling to Step 14 (`1.12.2 -> 1.13.0`).
+
+**Observed evidence.** Wave 0 offline rendering (`helm template longhorn longhorn/longhorn --version <ver>`) showed `NetworkPolicies: []` through `1.11.3`, and identical 6 internal `NetworkPolicy` objects (`backing-image-data-source`, `backing-image-manager`, `instance-manager`, `longhorn-manager`, `longhorn-recovery-backend`, `longhorn-webhook`) in both `1.12.2` and `1.13.0`. Both charts default `networkPolicies.enabled: false`, `networkPolicies.restrictInternalTraffic: true`, and `networkPolicies.type: "k3s"`. None of the 6 policies select `app: longhorn-ui`, so Traefik ingress to `longhorn-frontend` is unrestricted. Auditing `k3s.service` on `zack-node-01..03` confirmed `--disable-network-policy` is not set, so k3s `kube-router` enforces `NetworkPolicy`.
+
+**Live resolution.** Treat `1.11.3` as the last `NetworkPolicy`-free Longhorn hop and apply any explicit `networkPolicies` override (`restrictInternalTraffic: false` or validated defaults) on Step 13 (`1.11.3 -> 1.12.2`), not Step 14.
+
+**Permanent back-port.** Updated `specs/package_upgrade/spec.md`, `specs/package_upgrade/plan.md`, `specs/package_upgrade/upgrade-flow.md`, and `specs/package_upgrade/findings-log.md`.

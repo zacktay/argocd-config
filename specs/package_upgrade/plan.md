@@ -144,7 +144,7 @@ Complete each wave in one sitting (non-stop between JSON patch and chart sync); 
 ## 6. Wave 4A and Wave 4B: Longhorn 7-hop storage upgrade (Steps 8 through 14)
 
 - **Wave 4A (Steps 8–12: `1.6.1 -> 1.7.3 -> 1.8.2 -> 1.9.2 -> 1.10.5 -> 1.11.3`):** **Strict non-stop transit zone** across `1.7.3–1.10.5`; **`1.11.3` is the first safe parking state** (supports K8s `1.35` and `1.36`).
-- **Wave 4B (Steps 13–14: `1.11.3 -> 1.12.2 -> 1.13.0`):** **`1.12.2` is an optional safe parking state** (supports K8s `1.34–1.37` without `1.13.0`'s new default `NetworkPolicy` blast radius); **`1.13.0`** is the final target.
+- **Wave 4B (Steps 13–14: `1.11.3 -> 1.12.2 -> 1.13.0`):** **`1.12.2` is an optional safe parking state** (supports K8s `1.34–1.37`, already enables the 6 internal `NetworkPolicy` objects per `PFND-016`; `1.11.3` is the last `NetworkPolicy`-free hop); **`1.13.0`** is the final target.
 
 | Step | Wave | Hop | `values.yaml` changes | Mandatory engine / hygiene checkpoint |
 | :---: | :---: | :--- | :--- | :--- |
@@ -153,8 +153,8 @@ Complete each wave in one sitting (non-stop between JSON patch and chart sync); 
 | 10 | 4A | `1.8.2 -> 1.9.2` | None | Check `EngineImage` `cliAPIMinVersion` / `incompatible` |
 | 11 | 4A | `1.9.2 -> 1.10.5` | None | **Serialized V1 engine upgrade** (all 9 vols, 1 Vault vol at a time) |
 | 12 | 4A | `1.10.5 -> 1.11.3` | Keep `v2-data-engine` disabled | Check `EngineImage`; **Safe parking state (`1.11.3`)** |
-| 13 | 4B | `1.11.3 -> 1.12.2` | None | **Serialized V1 engine upgrade**; **Optional safe parking state (`1.12.2`)** |
-| 14 | 4B | `1.12.2 -> 1.13.0` | Commit pre-verified `networkPolicies` values (`UPG-04`) | **Final serialized V1 engine upgrade**; verify Traefik -> `longhorn-frontend` |
+| 13 | 4B | `1.11.3 -> 1.12.2` | Commit pre-verified `networkPolicies` values (`UPG-04`, `PFND-016`) | **Serialized V1 engine upgrade**; **Optional safe parking state (`1.12.2`)** |
+| 14 | 4B | `1.12.2 -> 1.13.0` | None (inherits Step 13 `networkPolicies` values) | **Final serialized V1 engine upgrade**; verify Traefik -> `longhorn-frontend` |
 
 ### Per-hop loop (Steps 8 through 14)
 
@@ -166,7 +166,7 @@ Complete each wave in one sitting (non-stop between JSON patch and chart sync); 
      -o custom-columns=NAME:.metadata.name,IMAGE:.spec.image,STATE:.status.state,INCOMPATIBLE:.status.incompatible,CLI_API:.status.cliAPIVersion,CLI_MIN:.status.cliAPIMinVersion
    ```
 
-3. Run live SSA dry-run for `<next>`, capture `--pre <step> longhorn longhorn-system`, bump `config.json` (plus `values.yaml` on Steps 8 and 14), regenerate `ARCHITECTURE.md`, commit, and push.
+3. Run live SSA dry-run for `<next>`, capture `--pre <step> longhorn longhorn-system`, bump `config.json` (plus `values.yaml` on Steps 8 and 13), regenerate `ARCHITECTURE.md`, commit, and push.
 4. Wait for `ds/longhorn-manager`, `deploy/longhorn-driver-deployer`, `deploy/longhorn-ui`, and CSI deployments to roll across all 3 nodes.
 5. On mandatory engine-upgrade hops (Steps 9, 11, 13, 14, or whenever active engines approach `cliAPIMinVersion`), keep `concurrent-automatic-engine-upgrade-per-node-limit: 0` and run serialized per-volume live V1 engine upgrades (6 `home` volumes one by one, then `data-vault-0`, `data-vault-1`, `data-vault-2` strictly one volume at a time with `vault status` and `vault operator raft list-peers` between each).
 6. Delete confirmed-obsolete removed Longhorn Services if flagged under `prune: false` (`H-2`), **then** run `./scripts/track-migration-step.sh snapshot --allow-namespace-rollout <step> longhorn longhorn-system "${HOME}/.local/state/package-upgrade-backup"`, verify `vault` PVCs against `${BACKUP_DIR}/pvc-baseline-vault.txt`, and log the step in `.audit/package-upgrade.tsv`.

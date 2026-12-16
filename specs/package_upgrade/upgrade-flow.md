@@ -37,8 +37,8 @@ flowchart TD
     end
 
     subgraph WAVE4B["Wave 4B: Longhorn Final Convergence"]
-        S13["Step 13: Upgrade Longhorn Hop 6\n1.11.3 -> 1.12.2 + serialized V1 engine upgrade (supports K8s 1.34-1.37)\n[OPTIONAL SAFE PARK AT 1.12.2]"]
-        S14["Step 14: Upgrade Longhorn Hop 7\n1.12.2 -> 1.13.0 + commit NetworkPolicy values + final V1 engine upgrade\n[SAFE PARK AT 1.13.0]"]
+        S13["Step 13: Upgrade Longhorn Hop 6\n1.11.3 -> 1.12.2 + commit NetworkPolicy values + serialized V1 engine upgrade (supports K8s 1.34-1.37)\n[OPTIONAL SAFE PARK AT 1.12.2]"]
+        S14["Step 14: Upgrade Longhorn Hop 7\n1.12.2 -> 1.13.0 + final V1 engine upgrade\n[SAFE PARK AT 1.13.0]"]
         S13 --> S14
     end
 
