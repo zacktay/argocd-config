@@ -4,7 +4,7 @@
   "syncWave": "0",
   "repoURL": "https://helm.releases.hashicorp.com",
   "chart": "vault-secrets-operator",
-  "targetRevision": "1.4.0",
+  "targetRevision": "2.0.0",
   "releaseName": "vault-secrets-operator",
   "automated": false,
   "ignoreDifferences": []
