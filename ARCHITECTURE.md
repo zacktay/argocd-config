@@ -149,7 +149,7 @@ flowchart LR
 | `reverse-proxy` | `home` | `apps/reverse-proxy` | `main` | ApplicationSet config |
 | `scrypted` | `home` | `apps/scrypted` | `main` | ApplicationSet config |
 | `uptime-kuma` | `home` | `apps/uptime-kuma` | `main` | ApplicationSet config |
-| `headlamp` | `kube-system` | `headlamp` | `0.43.0` | ApplicationSet config |
+| `headlamp` | `kube-system` | `headlamp` | `0.46.0` | ApplicationSet config |
 | `headlamp-config` | `kube-system` | `infrastructure/configs/headlamp-config` | `main` | ApplicationSet config |
 | `traefik-config` | `kube-system` | `infrastructure/configs/traefik-config` | `main` | ApplicationSet config |
 | `longhorn` | `longhorn-system` | `longhorn` | `1.6.1` | ApplicationSet config |

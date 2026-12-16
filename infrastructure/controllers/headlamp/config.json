@@ -4,7 +4,7 @@
   "syncWave": "2",
   "repoURL": "https://kubernetes-sigs.github.io/headlamp/",
   "chart": "headlamp",
-  "targetRevision": "0.43.0",
+  "targetRevision": "0.46.0",
   "releaseName": "headlamp",
   "prune": true,
   "ignoreDifferences": []
