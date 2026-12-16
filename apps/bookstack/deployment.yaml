@@ -19,7 +19,7 @@ spec:
     spec:
       containers:
         - name: bookstack
-          image: solidnerd/bookstack:26.5.1
+          image: solidnerd/bookstack:26.9.3
           env:
             - name: APP_KEY
               valueFrom:
