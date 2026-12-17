@@ -39,6 +39,7 @@ Live upgrades use two separate records:
 | `PFND-015` | Pre-implementation (SME `H-2`, `H-3`) | Waves 2–4 / Steps 4–14 | `track-migration-step.sh`, `trust-manager` | `High` | `track-migration-step.sh` exits `2` on `OutOfSync (Requires Pruning)` if run before pruning obsolete objects under `prune: false`; `trust-manager v0.25+` changed webhook CA bundle injection to TLS `Secret`. | `spec.md`, `plan.md`, `test-plan.md` | `Closed (back-ported)` |
 | `PFND-016` | Live implementation (Wave 0) | Wave 0 and Wave 4B / Steps 13–14 | `longhorn` | `High` | Offline pre-render of Longhorn `1.12.2` proved `1.12.2` already defaults `networkPolicies.restrictInternalTraffic: true` and renders the same 6 internal `NetworkPolicy` objects as `1.13.0`; `1.11.3` is the last hop without them. | `spec.md`, `plan.md`, `upgrade-flow.md`, `findings-log.md` | `Closed (back-ported)` |
 | `PFND-017` | Live implementation (Wave 4A) | Wave 4A / Step 11 (`1.9.2 -> 1.10.5`) | `longhorn` | `High` | Five Longhorn CRDs kept `spec.conversion.strategy: Webhook` from `1.9.2` while `1.10.5` dropped `v1beta1` and `longhorn-conversion-webhook`, causing Argo CD SSA sync failure and `longhorn-manager` crash-loops until `spec.conversion` was reset to `None`. | `plan.md`, `findings-log.md` | `Closed (back-ported)` |
+| `PFND-018` | Live implementation (Wave 6A) | Wave 6A / Steps 17–19 | `vault`, `longhorn`, `k3s` | `Medium` | `PodDisruptionBudget/vault` has `maxUnavailable: 0` (blocking `kubectl drain`), and a 169-day-old legacy `v1.6.1` `instance-manager` on `zack-node-02` retained an orphaned ghost engine entry for `data-vault-0` (live on `zack-node-03`) blocking Longhorn PDB release. | `plan.md`, `findings-log.md` | `Closed (back-ported)` |
 
 ## 3. Standardized finding entry template
 
@@ -109,5 +110,23 @@ Copy this template into Section 5 for each live finding (`PFND-016` and higher):
 **Observed evidence.** On commit `67788ba`, five CRDs (`backingimages.longhorn.io`, `backuptargets.longhorn.io`, `engineimages.longhorn.io`, `nodes.longhorn.io`, `volumes.longhorn.io`) failed Argo CD SSA with `spec.conversion.strategy: Required value` and `spec.conversion.webhookClientConfig: Forbidden: should not be set when strategy is not set to Webhook`, while all five already reported `v1beta1:served=false,storage=false` and `v1beta2:served=true,storage=true`. Because `volumes.longhorn.io` stayed on `longhorn-1.9.2`, `longhorn-manager` `v1.10.5` crash-looped on `strict decoding error: unknown field "spec.backupBlockSize", unknown field "spec.replicaRebuildingBandwidthLimit"`, and Argo CD's sync operation stalled waiting for `DaemonSet/longhorn-manager`. All 9 volumes stayed `attached` and `healthy` on `v1.8.2` engines, and Vault stayed 3/3 unsealed (`Raft 56299`).
 
 **Live resolution.** Patched `spec.conversion` to `{"strategy":"None","webhook":null}` on those 5 CRDs, terminated the stalled Argo CD operation (`argocd app terminate-op longhorn`), re-ran `argocd app sync longhorn`, recreated the 3 `longhorn-manager` pods, and pruned obsolete `Service/longhorn-conversion-webhook`. All 22 CRDs synced to `1.10.5`, `longhorn-post-upgrade` succeeded, and all 9 volumes upgraded serially to `docker.io/longhornio/longhorn-engine:v1.10.5`.
+
+**Permanent back-port.** Updated `specs/package_upgrade/plan.md` and `specs/package_upgrade/findings-log.md`.
+
+### PFND-018 Vault `maxUnavailable: 0` PDB and orphaned `v1.6.1` Longhorn instance-manager blocked node drains
+
+| Field | Value |
+| :--- | :--- |
+| Stage | Live implementation |
+| Wave / Step | Wave 6A / Steps 17–19 |
+| App / Component | `vault`, `longhorn`, `k3s` |
+| Severity | `Medium` |
+| Status | `Closed (back-ported)` |
+
+**What differed from written docs.** Section 8.2 assumed `kubectl drain` could evict Vault pods directly after leader step-down, and assumed Longhorn would release `instance-manager` PDBs automatically once all live volumes detached from a drained node.
+
+**Observed evidence.** Pre-flight inspection showed `PodDisruptionBudget/vault` sets `maxUnavailable: 0` (`disruptionsAllowed: 0`), preventing Eviction API drains on every node. During Step 18 (`zack-node-02`), zero volumes remained attached to `zack-node-02`, yet `longhorn-manager` logged `removing zack-node-02 PDB is blocked: some volumes are still attached InstanceEngines count 1 pvc-e2c51bc4-cf64-4340-a71a-784662793b98-e-0` because the 169-day-old `v1.6.1` pod `instance-manager-f33f45d1422dbb82d67b9da817c9e2e4` still held an orphaned ghost engine record for `data-vault-0` (whose live engine CR was confirmed running on `zack-node-03` in `instance-manager-979b773c8cb025defaee9b89fa34ce9d`).
+
+**Live resolution.** On each node, cordoned the node first and gracefully deleted only that node's single Vault pod (`kubectl delete pod <vault-pod> -n vault --wait=true`, triggering clean `SIGTERM` Raft leadership handoff when deleting active `vault-1` on `zack-node-01`) before running `kubectl drain` with full PDB protection intact. On `zack-node-02`, confirmed zero live engines on `zack-node-02` and deleted only the orphaned `v1.6.1` pod `instance-manager-f33f45d1422dbb82d67b9da817c9e2e4`; Longhorn then released the `v1.13.0` `instance-manager` PDB automatically within 22s. All 3 nodes now run pure `v1.13.0` `instance-manager` pods.
 
 **Permanent back-port.** Updated `specs/package_upgrade/plan.md` and `specs/package_upgrade/findings-log.md`.

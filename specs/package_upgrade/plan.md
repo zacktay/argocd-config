@@ -234,16 +234,17 @@ For each `<NODE>` with `<TARGET_VERSION>` (`v1.35.11+k3s1` in Wave 6A; `v1.36.7+
    ```
 
    If both `pihole-1` and `pihole-2` are currently on `<NODE>`, reschedule one cleanly to another node first so DNS stays redundant during drain.
-2. If `<NODE>` hosts the active Vault leader, step down cleanly before draining (note: that node's Vault pod will stay `Pending` at `2/3` Raft quorum while `<NODE>` is cordoned due to `podAntiAffinity`):
-
-   ```bash
-   kubectl exec -n vault <vault-pod-on-node> -- vault operator step-down
-   ```
-
-3. Cordon and drain `<NODE>`:
+2. Cordon `<NODE>`, then gracefully delete only `<NODE>`'s single Vault pod (`PodDisruptionBudget/vault` sets `maxUnavailable: 0`, so Eviction API blocks `kubectl drain`; deleting the active Vault pod sends `SIGTERM` for clean Raft leader handoff while keeping all Longhorn PDBs protected during `drain`, `PFND-018`):
 
    ```bash
    kubectl cordon <NODE>
+   kubectl delete pod <vault-pod-on-node> -n vault --wait=true
+   ```
+
+   Confirm the remaining 2 Vault pods hold active 2/3 Raft quorum before draining.
+3. Drain `<NODE>` (`kubectl drain` preserves Longhorn PDB protection):
+
+   ```bash
    kubectl drain <NODE> --ignore-daemonsets --delete-emptydir-data --timeout=300s
    ```
 
