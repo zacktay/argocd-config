@@ -1,4 +1,11 @@
 nameOverride: pihole-1
+affinity:
+  podAntiAffinity:
+    requiredDuringSchedulingIgnoredDuringExecution:
+      - labelSelector:
+          matchLabels:
+            app: pihole-2
+        topologyKey: kubernetes.io/hostname
 persistentVolumeClaim:
   existingClaim: home-pihole-1
 serviceDns:
